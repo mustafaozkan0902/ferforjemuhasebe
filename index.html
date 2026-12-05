@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CariPro — Bulut Cari Hesap & Finans Takip</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <!-- Chart.js & SheetJS (Excel .xlsx export) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+</head>
+<body>
+  <!-- ================= GİRİŞ EKRANI ================= -->
+  <section id="auth-screen" class="auth-screen">
+    <div class="auth-hero">
+      <div class="brand-mark">
+        <div class="brand-icon">₺</div>
+        <span>CariPro Finans</span>
+      </div>
+
+      <div class="auth-hero-copy">
+        <h1>Cari Hesap, Vade ve Kasa Yönetimi Tek Ekranda.</h1>
+        <p>
+          Müşteri ve tedarikçi bakiyelerinizi, çoklu para birimli kasa/banka hesaplarınızı,
+          vadesi gelen faturalarınızı ve profesyonel PDF/Excel ekstrelerinizi bulutta güvenle yönetin.
+        </p>
+
+        <div class="auth-features">
+          <div class="auth-feat-item">
+            <strong>Firebase Canlı Senkron</strong>
+            <span>Tüm cihazlarda anlık Firestore güncellemesi</span>
+          </div>
+          <div class="auth-feat-item">
+            <strong>TRY · USD · EUR Desteği</strong>
+            <span>Güncel kurlarla konsolide bakiye ve virman</span>
+          </div>
+          <div class="auth-feat-item">
+            <strong>Vade & Gecikme Takibi</strong>
+            <span>Gecikmiş alacak uyarıları ve tek tık tahsilat</span>
+          </div>
+          <div class="auth-feat-item">
+            <strong>PDF & Excel Ekstre</strong>
+            <span>Kurumsal A4 cari ekstre ve .xlsx dışa aktarım</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="auth-hero-footer">
+        <span>Firebase Auth & Firestore Uyumlu</span>
+        <span>•</span>
+        <span>Çevrimdışı Demo Modu Destekli</span>
+      </div>
+    </div>
+
+    <div class="auth-panel">
+      <div class="auth-card">
+        <h2>Yönetici Girişi</h2>
+        <p class="auth-sub">Bulut hesabınızla giriş yapın veya demo modunda hemen deneyin.</p>
+
+        <div class="auth-tabs">
+          <button type="button" class="auth-tab active" data-auth-tab="cloud">Firebase Bulut</button>
+          <button type="button" class="auth-tab" data-auth-tab="local">Yerel Demo Girişi</button>
+        </div>
+
+        <div id="auth-feedback" class="hidden"></div>
+
+        <!-- Bulut Girişi -->
+        <div id="auth-cloud-pane">
+          <div class="auth-status-pill">
+            <span id="fb-config-status-text">Firebase bağlantısı henüz tanımlanmadı</span>
+            <button type="button" class="btn btn-sm" id="btn-open-fb-modal-login">Ayarla</button>
+          </div>
+
+          <form id="cloud-login-form">
+            <div class="form-field" style="margin-bottom: 12px;">
+              <label for="cloud-email">Yönetici E-posta</label>
+              <input id="cloud-email" type="email" class="input" placeholder="yonetici@firmaniz.com" required />
+            </div>
+            <div class="form-field" style="margin-bottom: 16px;">
+              <label for="cloud-password">Şifre</label>
+              <input id="cloud-password" type="password" class="input" placeholder="••••••••" minlength="6" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="btn-cloud-submit">
+              Bulut Hesabına Giriş Yap
+            </button>
+          </form>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; font-size:12px;">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-register-mode">
+              İlk Yönetici Hesabı Oluştur
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-forgot-password">
+              Şifremi Unuttum
+            </button>
+          </div>
+        </div>
+
+        <!-- Yerel Demo Girişi -->
+        <div id="auth-local-pane" class="hidden">
+          <form id="local-login-form">
+            <div class="form-field" style="margin-bottom: 16px;">
+              <label for="local-password">Yönetici Şifresi</label>
+              <input id="local-password" type="password" class="input" value="admin123" placeholder="Yönetici şifresi" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">
+              Yönetici Panelini Aç (Yerel Mod)
+            </button>
+          </form>
+          <div class="demo-hint">
+            <strong>Hazır Demo Verileri:</strong> Varsayılan şifre <code>admin123</code> olarak tanımlıdır.
+            Tüm veriler tarayıcınızda saklanır; daha sonra Ayarlar'dan tek tıkla Firebase Bulut'a aktarabilirsiniz.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ANA UYGULAMA ================= -->
+  <div id="app-shell" class="app-shell hidden">
+    <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+    <!-- SIDEBAR -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-brand">
+          <div class="brand-icon" style="width:32px;height:32px;font-size:15px;">₺</div>
+          <div>
+            CariPro
+            <small id="sidebar-company-name">Finans Yönetimi</small>
+          </div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">Genel</div>
+        <button class="nav-item active" data-view="dashboard">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+            Genel Bakış
+          </span>
+        </button>
+
+        <div class="nav-section-label">Cari & İşlemler</div>
+        <button class="nav-item" data-view="accounts">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Cari Hesaplar
+          </span>
+        </button>
+        <button class="nav-item" data-view="transactions">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Fatura & Hareketler
+          </span>
+        </button>
+        <button class="nav-item" data-view="dues">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            Vade Takibi
+          </span>
+          <span id="nav-overdue-badge" class="nav-badge hidden">0</span>
+        </button>
+
+        <div class="nav-section-label">Nakit & Analiz</div>
+        <button class="nav-item" data-view="vaults">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            Kasa & Bankalar
+          </span>
+        </button>
+        <button class="nav-item" data-view="reports">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            Raporlar & Ekstre
+          </span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            Ayarlar & Bulut
+          </span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-pill">
+          <span id="sync-dot" class="sync-dot"></span>
+          <span id="sync-status-label">Hazır</span>
+        </div>
+        <div class="user-card">
+          <span id="current-user-email" class="user-email">Yönetici</span>
+          <button type="button" class="btn btn-sm" id="btn-logout" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.12);color:#fff;">
+            Çıkış
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="mobile-menu-btn" id="btn-mobile-menu" aria-label="Menü">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div class="page-title-wrap">
+            <h1 id="topbar-title">Genel Bakış</h1>
+            <p id="topbar-subtitle">Tüm cari hesaplar, nakit akışı ve vade özeti</p>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="rate-ticker" id="rate-ticker" title="Güncel kurları Ayarlar'dan düzenleyebilirsiniz">
+            <div><span>USD/TRY</span> <strong id="ticker-usd">36,45</strong></div>
+            <div><span>EUR/TRY</span> <strong id="ticker-eur">39,20</strong></div>
+          </div>
+
+          <select id="base-currency-select" class="base-currency-select" title="Raporlama Para Birimi">
+            <option value="TRY">Rapor: ₺ TRY</option>
+            <option value="USD">Rapor: $ USD</option>
+            <option value="EUR">Rapor: € EUR</option>
+          </select>
+
+          <button type="button" class="btn btn-icon" id="btn-theme-toggle" title="Tema Değiştir">
+            <svg id="theme-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+
+          <button type="button" class="btn btn-primary" id="btn-quick-tx">
+            + Hızlı İşlem
+          </button>
+        </div>
+      </header>
+
+      <main id="view-root" class="content"></main>
+    </div>
+  </div>
+
+  <!-- ================= GENEL MODAL ALANI ================= -->
+  <div id="modal-root"></div>
+
+  <!-- ================= TOAST BİLDİRİMLERİ ================= -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

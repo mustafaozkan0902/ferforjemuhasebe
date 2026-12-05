@@ -1,0 +1,322 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Strictly per-user isolated Turkish Current Account Tracking
+// (Cari Hesap Takip) application using Firebase Auth (Email/Password).
+// All user data lives under /users/{userId} and is accessible ONLY
+// by the authenticated owner (request.auth.uid == userId).
+//
+// 1. Document: users/{userId}
+//    Purpose: Company settings & currency exchange rates.
+//    Allowed Fields (all validated when present; at least 1 field required):
+//      - companyName:  string (optional, 0..150 chars)
+//      - taxOffice:    string (optional, 0..100 chars)
+//      - taxNo:        string (optional, 0..30 chars)
+//      - phone:        string (optional, 0..40 chars)
+//      - address:      string (optional, 0..400 chars)
+//      - baseCurrency: string (optional, enum: ['TRY', 'USD', 'EUR'])
+//      - rates:        map    (optional, exact keys ['TRY', 'USD', 'EUR'],
+//                              each a finite positive number > 0 and <= 10,000,000)
+//      - updatedAt:    string (1..40 chars) or timestamp (optional)
+//    Delete: Denied to protect root user settings & prevent orphaned subcollections.
+//
+// 2. Collection: users/{userId}/accounts/{accountId}
+//    Purpose: Cari Hesaplar (Customers & Suppliers).
+//    Allowed Fields:
+//      - name:           string (required, 1..150 chars)
+//      - type:           string (required, enum: ['musteri', 'tedarikci', 'her_ikisi'])
+//      - currency:       string (required, enum: ['TRY', 'USD', 'EUR'])
+//      - riskLimit:      number (required, finite >= 0 and <= 1e12)
+//      - openingBalance: number (required, finite -1e12..1e12)
+//      - contactName:    string (optional, 0..150 chars)
+//      - phone:          string (optional, 0..40 chars)
+//      - email:          string (optional, 0..150 chars, empty or valid email format)
+//      - taxOffice:      string (optional, 0..100 chars)
+//      - taxNo:          string (optional, 0..30 chars)
+//      - address:        string (optional, 0..400 chars)
+//      - notes:          string (optional, 0..500 chars)
+//      - createdAt:      string (1..40 chars) or timestamp (required, immutable on update)
+//      - updatedAt:      string (1..40 chars) or timestamp (required)
+//
+// 3. Collection: users/{userId}/vaults/{vaultId}
+//    Purpose: Kasa & Banka Hesapları (Cash & Bank Accounts).
+//    Allowed Fields:
+//      - name:           string (required, 1..100 chars)
+//      - kind:           string (required, enum: ['kasa', 'banka'])
+//      - currency:       string (required, enum: ['TRY', 'USD', 'EUR'])
+//      - openingBalance: number (required, finite -1e12..1e12)
+//      - iban:           string (optional, 0..50 chars)
+//      - notes:          string (optional, 0..500 chars)
+//      - createdAt:      string (1..40 chars) or timestamp (required, immutable on update)
+//      - updatedAt:      string (1..40 chars) or timestamp (required)
+//
+// 4. Collection: users/{userId}/transactions/{txId}
+//    Purpose: Invoices, Collections, Payments, Debit/Credit Notes, Transfers (Virman).
+//    Allowed Fields:
+//      - type:           string (required, enum: ['satis_faturasi', 'alis_faturasi',
+//                                'tahsilat', 'odeme', 'borc_dekontu', 'alacak_dekontu', 'virman'])
+//      - currency:       string (required, enum: ['TRY', 'USD', 'EUR'])
+//      - amount:         number (required, finite > 0 and <= 1e12)
+//      - exchangeRate:   number (required, finite > 0 and <= 10,000,000)
+//      - status:         string (required, enum: ['acik', 'odendi', 'kismi'])
+//      - date:           string (required, 8..20 chars)
+//      - vatRate:        number (optional, finite 0..100)
+//      - netAmount:      number (optional, finite 0..1e12)
+//      - dueDate:        string (optional, 0..20 chars)
+//      - accountId:      string (optional, 0..100 chars)
+//      - vaultId:        string (optional, 0..100 chars)
+//      - targetVaultId:  string (optional, 0..100 chars)
+//      - linkedTxId:     string (optional, 0..100 chars)
+//      - docNo:          string (optional, 0..100 chars)
+//      - targetCurrency: string (optional, enum: ['', 'TRY', 'USD', 'EUR'])
+//      - targetAmount:   number (optional, finite 0..1e12)
+//      - description:    string (optional, 0..500 chars)
+//      - createdAt:      string (1..40 chars) or timestamp (required, immutable on update)
+//      - updatedAt:      string (1..40 chars) or timestamp (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the target userId path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that incoming data contains only allowed keys
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate that incoming data contains all required keys
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate that immutable fields are not added, removed, or modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate required string with inclusive length bounds
+    function isValidString(data, field, minLen, maxLen) {
+      return field in data &&
+             data[field] is string &&
+             data[field].size() >= minLen &&
+             data[field].size() <= maxLen;
+    }
+
+    // Validate optional string (if present, must be a string within length bounds)
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    // Validate optional email (if present and non-empty, must match basic email structure)
+    function isValidOptionalEmail(data, field, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() <= maxLen &&
+              (data[field].size() == 0 ||
+               data[field].matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')));
+    }
+
+    // Validate finite numeric range (rejects NaN and Infinity)
+    function isFiniteNumberInRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    // Validate strictly positive finite number (rejects <= 0, NaN, and Infinity)
+    function isPositiveFiniteNumber(val, maxVal) {
+      return val is number && val > 0 && val <= maxVal;
+    }
+
+    // Validate supported currency enum
+    function isValidCurrency(val) {
+      return val is string && val in ['TRY', 'USD', 'EUR'];
+    }
+
+    // Validate timestamp or bounded date string (ISO 8601 / serverTimestamp)
+    function isValidTimestampOrDateString(val) {
+      return (val is timestamp) ||
+             (val is string && val.size() >= 1 && val.size() <= 40);
+    }
+
+    // Validate exchange rates map: must contain exact keys TRY, USD, EUR with positive numbers
+    function isValidRatesMap(rates) {
+      return rates is map &&
+             rates.keys().hasOnly(['TRY', 'USD', 'EUR']) &&
+             rates.keys().hasAll(['TRY', 'USD', 'EUR']) &&
+             isPositiveFiniteNumber(rates.TRY, 10000000) &&
+             isPositiveFiniteNumber(rates.USD, 10000000) &&
+             isPositiveFiniteNumber(rates.EUR, 10000000);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUserSettings(data) {
+      return hasOnlyAllowedFields(data, [
+               'companyName', 'taxOffice', 'taxNo', 'phone',
+               'address', 'baseCurrency', 'rates', 'updatedAt'
+             ]) &&
+             data.keys().size() > 0 &&
+             isValidOptionalString(data, 'companyName', 0, 150) &&
+             isValidOptionalString(data, 'taxOffice', 0, 100) &&
+             isValidOptionalString(data, 'taxNo', 0, 30) &&
+             isValidOptionalString(data, 'phone', 0, 40) &&
+             isValidOptionalString(data, 'address', 0, 400) &&
+             (!('baseCurrency' in data) || isValidCurrency(data.baseCurrency)) &&
+             (!('rates' in data) || isValidRatesMap(data.rates)) &&
+             (!('updatedAt' in data) || isValidTimestampOrDateString(data.updatedAt));
+    }
+
+    function isValidAccount(data) {
+      return hasOnlyAllowedFields(data, [
+               'name', 'type', 'contactName', 'phone', 'email',
+               'taxOffice', 'taxNo', 'address', 'currency',
+               'riskLimit', 'openingBalance', 'notes', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'name', 'type', 'currency', 'riskLimit',
+               'openingBalance', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidString(data, 'name', 1, 150) &&
+             data.type is string && data.type in ['musteri', 'tedarikci', 'her_ikisi'] &&
+             isValidCurrency(data.currency) &&
+             isFiniteNumberInRange(data.riskLimit, 0, 1000000000000) &&
+             isFiniteNumberInRange(data.openingBalance, -1000000000000, 1000000000000) &&
+             isValidOptionalString(data, 'contactName', 0, 150) &&
+             isValidOptionalString(data, 'phone', 0, 40) &&
+             isValidOptionalEmail(data, 'email', 150) &&
+             isValidOptionalString(data, 'taxOffice', 0, 100) &&
+             isValidOptionalString(data, 'taxNo', 0, 30) &&
+             isValidOptionalString(data, 'address', 0, 400) &&
+             isValidOptionalString(data, 'notes', 0, 500) &&
+             isValidTimestampOrDateString(data.createdAt) &&
+             isValidTimestampOrDateString(data.updatedAt);
+    }
+
+    function isValidVault(data) {
+      return hasOnlyAllowedFields(data, [
+               'name', 'kind', 'currency', 'iban',
+               'openingBalance', 'notes', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'name', 'kind', 'currency', 'openingBalance', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidString(data, 'name', 1, 100) &&
+             data.kind is string && data.kind in ['kasa', 'banka'] &&
+             isValidCurrency(data.currency) &&
+             isFiniteNumberInRange(data.openingBalance, -1000000000000, 1000000000000) &&
+             isValidOptionalString(data, 'iban', 0, 50) &&
+             isValidOptionalString(data, 'notes', 0, 500) &&
+             isValidTimestampOrDateString(data.createdAt) &&
+             isValidTimestampOrDateString(data.updatedAt);
+    }
+
+    function isValidTransaction(data) {
+      return hasOnlyAllowedFields(data, [
+               'type', 'accountId', 'vaultId', 'targetVaultId',
+               'targetAmount', 'targetCurrency', 'date', 'dueDate',
+               'docNo', 'description', 'amount', 'vatRate', 'netAmount',
+               'currency', 'exchangeRate', 'status', 'linkedTxId',
+               'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'type', 'date', 'amount', 'currency',
+               'exchangeRate', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.type is string && data.type in [
+               'satis_faturasi', 'alis_faturasi', 'tahsilat',
+               'odeme', 'borc_dekontu', 'alacak_dekontu', 'virman'
+             ] &&
+             isValidCurrency(data.currency) &&
+             isPositiveFiniteNumber(data.amount, 1000000000000) &&
+             isPositiveFiniteNumber(data.exchangeRate, 10000000) &&
+             data.status is string && data.status in ['acik', 'odendi', 'kismi'] &&
+             isValidString(data, 'date', 8, 20) &&
+             isValidOptionalString(data, 'dueDate', 0, 20) &&
+             (!('vatRate' in data) || isFiniteNumberInRange(data.vatRate, 0, 100)) &&
+             (!('netAmount' in data) || isFiniteNumberInRange(data.netAmount, 0, 1000000000000)) &&
+             isValidOptionalString(data, 'accountId', 0, 100) &&
+             isValidOptionalString(data, 'vaultId', 0, 100) &&
+             isValidOptionalString(data, 'targetVaultId', 0, 100) &&
+             isValidOptionalString(data, 'linkedTxId', 0, 100) &&
+             isValidOptionalString(data, 'docNo', 0, 100) &&
+             (!('targetCurrency' in data) ||
+              (data.targetCurrency is string &&
+               data.targetCurrency in ['', 'TRY', 'USD', 'EUR'])) &&
+             (!('targetAmount' in data) ||
+              isFiniteNumberInRange(data.targetAmount, 0, 1000000000000)) &&
+             isValidOptionalString(data, 'description', 0, 500) &&
+             isValidTimestampOrDateString(data.createdAt) &&
+             isValidTimestampOrDateString(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Root User Document (Company Settings & Exchange Rates)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserSettings(request.resource.data);
+      allow update: if isOwner(userId) && isValidUserSettings(request.resource.data);
+      allow delete: if false;
+
+      // 2. Cari Hesaplar (Customers & Suppliers)
+      match /accounts/{accountId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidAccount(request.resource.data);
+        allow update: if isOwner(userId) &&
+                         isValidAccount(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId);
+      }
+
+      // 3. Kasa & Banka Hesapları (Cash & Bank Vaults)
+      match /vaults/{vaultId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidVault(request.resource.data);
+        allow update: if isOwner(userId) &&
+                         isValidVault(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId);
+      }
+
+      // 4. Cari & Kasa Hareketleri (Transactions)
+      match /transactions/{txId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidTransaction(request.resource.data);
+        allow update: if isOwner(userId) &&
+                         isValidTransaction(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // ===============================================================
+    // Default Deny (Fallback for all unmatched paths)
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
