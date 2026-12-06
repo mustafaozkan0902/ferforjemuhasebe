@@ -19,6 +19,7 @@ function serializeSettings(s) {
     taxNo: String(s.taxNo || "").slice(0, 30),
     phone: String(s.phone || "").slice(0, 40),
     address: String(s.address || "").slice(0, 400),
+    bossEmails: String(s.bossEmails || "").trim().slice(0, 300),
     baseCurrency: ["TRY", "USD", "EUR"].includes(s.baseCurrency) ? s.baseCurrency : "TRY",
     rates: {
       TRY: 1,
@@ -26,6 +27,30 @@ function serializeSettings(s) {
       EUR: Math.max(0.0001, Number(s.rates?.EUR) || 39.20)
     },
     updatedAt: new Date().toISOString()
+  };
+}
+
+function serializePaymentPlan(p, existingCreatedAt) {
+  const now = new Date().toISOString();
+  const dueDate = String(p.dueDate || "").slice(0, 20);
+  const month = String(p.month || dueDate.slice(0, 7) || now.slice(0, 7)).slice(0, 10);
+  return {
+    month,
+    dueDate: dueDate || `${month}-01`,
+    direction: p.direction === "tahsilat" ? "tahsilat" : "odeme",
+    partyName: String(p.partyName || "").trim().slice(0, 150),
+    accountId: String(p.accountId || "").slice(0, 100),
+    description: String(p.description || "").trim().slice(0, 500),
+    amount: Math.max(0.01, Number(p.amount) || 0),
+    currency: ["TRY", "USD", "EUR"].includes(p.currency) ? p.currency : "TRY",
+    patronConfirmed: Boolean(p.patronConfirmed),
+    patronConfirmedAt: String(p.patronConfirmedAt || "").slice(0, 40),
+    paid: Boolean(p.paid),
+    paidAt: String(p.paidAt || "").slice(0, 40),
+    linkedTxId: String(p.linkedTxId || "").slice(0, 100),
+    note: String(p.note || "").trim().slice(0, 500),
+    createdAt: existingCreatedAt || p.createdAt || now,
+    updatedAt: now
   };
 }
 
@@ -119,6 +144,7 @@ class CariStore {
       accounts: [],
       vaults: [],
       transactions: [],
+      paymentPlans: [],
       loading: false,
       syncStatus: "Hazır"
     };
@@ -174,6 +200,9 @@ class CariStore {
           this.state.accounts = parsed.accounts;
           this.state.vaults = parsed.vaults;
           this.state.transactions = Array.isArray(parsed.transactions) ? parsed.transactions : [];
+          this.state.paymentPlans = Array.isArray(parsed.paymentPlans)
+            ? parsed.paymentPlans
+            : createSeedData().paymentPlans;
           this.state.syncStatus = "Yerel Demo Modu";
           this.emit();
           return;
@@ -188,6 +217,7 @@ class CariStore {
     this.state.accounts = seed.accounts;
     this.state.vaults = seed.vaults;
     this.state.transactions = seed.transactions;
+    this.state.paymentPlans = seed.paymentPlans;
     this.state.syncStatus = "Yerel Demo Modu";
     this.persistLocalData();
     this.emit();
@@ -201,7 +231,8 @@ class CariStore {
         settings: this.state.settings,
         accounts: this.state.accounts,
         vaults: this.state.vaults,
-        transactions: this.state.transactions
+        transactions: this.state.transactions,
+        paymentPlans: this.state.paymentPlans
       })
     );
   }
@@ -212,6 +243,7 @@ class CariStore {
     this.state.accounts = seed.accounts;
     this.state.vaults = seed.vaults;
     this.state.transactions = seed.transactions;
+    this.state.paymentPlans = seed.paymentPlans;
     this.persistLocalData();
     this.emit();
   }
@@ -416,7 +448,16 @@ class CariStore {
       (err) => console.error("Transactions snapshot hatası:", err)
     );
 
-    this.dataUnsubs = [unsubSettings, unsubAccounts, unsubVaults, unsubTx];
+    const unsubPlans = onSnapshot(
+      collection(db, "users", uid, "paymentPlans"),
+      (snap) => {
+        this.state.paymentPlans = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        this.emit();
+      },
+      (err) => console.error("PaymentPlans snapshot hatası:", err)
+    );
+
+    this.dataUnsubs = [unsubSettings, unsubAccounts, unsubVaults, unsubTx, unsubPlans];
   }
 
   // --- CRUD: Ayarlar ---
@@ -614,6 +655,106 @@ class CariStore {
     }
   }
 
+  // --- CRUD: Aylık Ödeme Planı ---
+  async savePaymentPlan(planData) {
+    const existing = planData.id
+      ? this.state.paymentPlans.find((p) => p.id === planData.id)
+      : null;
+    const id = existing ? existing.id : generateId("plan");
+    const payload = serializePaymentPlan(planData, existing?.createdAt);
+    if (!payload.partyName) throw new Error("Firma / ödeme kalemi adı boş olamaz.");
+
+    if (this.mode === "cloud" && this.user && this.services) {
+      const { db, fsMod } = this.services;
+      await fsMod.setDoc(fsMod.doc(db, "users", this.user.uid, "paymentPlans", id), payload);
+    } else {
+      const record = { id, ...payload };
+      if (existing) {
+        this.state.paymentPlans = this.state.paymentPlans.map((p) => (p.id === id ? record : p));
+      } else {
+        this.state.paymentPlans = [...this.state.paymentPlans, record];
+      }
+      this.persistLocalData();
+      this.emit();
+    }
+    return id;
+  }
+
+  async deletePaymentPlan(planId) {
+    if (this.mode === "cloud" && this.user && this.services) {
+      const { db, fsMod } = this.services;
+      await fsMod.deleteDoc(fsMod.doc(db, "users", this.user.uid, "paymentPlans", planId));
+    } else {
+      this.state.paymentPlans = this.state.paymentPlans.filter((p) => p.id !== planId);
+      this.persistLocalData();
+      this.emit();
+    }
+  }
+
+  async togglePlanPatronConfirm(planId) {
+    const existing = this.state.paymentPlans.find((p) => p.id === planId);
+    if (!existing) return;
+    const nextVal = !existing.patronConfirmed;
+    await this.savePaymentPlan({
+      ...existing,
+      patronConfirmed: nextVal,
+      patronConfirmedAt: nextVal ? new Date().toISOString() : ""
+    });
+    return nextVal;
+  }
+
+  async togglePlanPaid(planId, syncToLedger = true) {
+    const existing = this.state.paymentPlans.find((p) => p.id === planId);
+    if (!existing) return;
+    const nextPaid = !existing.paid;
+    let linkedTxId = existing.linkedTxId || "";
+
+    if (nextPaid && syncToLedger && !linkedTxId) {
+      // Tik atılınca ilgili cari + kasaya otomatik ödeme/tahsilat kaydı işle
+      let accountId = existing.accountId || "";
+      if (!accountId) {
+        const match = this.state.accounts.find(
+          (a) => a.name.trim().toLocaleLowerCase("tr-TR") === existing.partyName.trim().toLocaleLowerCase("tr-TR")
+        );
+        accountId = match?.id || "";
+      }
+      const vault =
+        this.state.vaults.find((v) => v.currency === existing.currency) || this.state.vaults[0];
+      if (vault) {
+        const rates = this.state.settings.rates || { TRY: 1, USD: 36.45, EUR: 39.2 };
+        linkedTxId = await this.saveTransaction({
+          type: existing.direction === "tahsilat" ? "tahsilat" : "odeme",
+          accountId,
+          vaultId: vault.id,
+          date: new Date().toISOString().slice(0, 10),
+          dueDate: "",
+          docNo: "",
+          description: existing.description || `${existing.partyName} — Ödeme planı`,
+          amount: existing.amount,
+          netAmount: existing.amount,
+          vatRate: 0,
+          currency: existing.currency,
+          exchangeRate: rates[existing.currency] || 1,
+          status: "odendi"
+        });
+      }
+    } else if (!nextPaid && linkedTxId) {
+      // Tik kaldırılırsa otomatik oluşturulan ödeme kaydını da geri al
+      try {
+        await this.deleteTransaction(linkedTxId);
+      } catch (_) {}
+      linkedTxId = "";
+    }
+
+    await this.savePaymentPlan({
+      ...existing,
+      paid: nextPaid,
+      paidAt: nextPaid ? new Date().toISOString() : "",
+      linkedTxId
+    });
+    return nextPaid;
+  }
+
   // Yerel Demo Verilerini Buluta Aktarma (Cloud Mode'dayken)
   async uploadSeedOrLocalToCloud(source = "local") {
     if (this.mode !== "cloud" || !this.user || !this.services) {
@@ -650,6 +791,13 @@ class CariStore {
         serializeTransaction(tx, tx.createdAt)
       );
     }
+    for (const p of payloadData.paymentPlans || []) {
+      const id = p.id || generateId("plan");
+      batch.set(
+        fsMod.doc(db, "users", uid, "paymentPlans", id),
+        serializePaymentPlan(p, p.createdAt)
+      );
+    }
     await batch.commit();
   }
 
@@ -662,7 +810,8 @@ class CariStore {
       settings: this.state.settings,
       accounts: this.state.accounts,
       vaults: this.state.vaults,
-      transactions: this.state.transactions
+      transactions: this.state.transactions,
+      paymentPlans: this.state.paymentPlans
     };
     const blob = new Blob([JSON.stringify(dump, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -701,6 +850,13 @@ class CariStore {
           serializeTransaction(tx, tx.createdAt)
         );
       }
+      for (const p of jsonObj.paymentPlans || []) {
+        const id = p.id || generateId("plan");
+        batch.set(
+          fsMod.doc(db, "users", uid, "paymentPlans", id),
+          serializePaymentPlan(p, p.createdAt)
+        );
+      }
       await batch.commit();
     } else {
       this.state.settings = serializeSettings(jsonObj.settings || this.state.settings);
@@ -715,6 +871,10 @@ class CariStore {
       this.state.transactions = (jsonObj.transactions || []).map((t) => ({
         id: t.id || generateId("tx"),
         ...serializeTransaction(t, t.createdAt)
+      }));
+      this.state.paymentPlans = (jsonObj.paymentPlans || []).map((p) => ({
+        id: p.id || generateId("plan"),
+        ...serializePaymentPlan(p, p.createdAt)
       }));
       this.persistLocalData();
       this.emit();

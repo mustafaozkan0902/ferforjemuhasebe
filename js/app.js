@@ -50,9 +50,15 @@ import {
   renderMonthlyWorkspaceView,
   renderMonthlyArchiveView
 } from "./basic-views.js";
+import {
+  getPaymentPlanAlerts,
+  buildBossSummaryText,
+  renderPaymentPlanView
+} from "./payment-plan-view.js";
 
 const VIEW_META = {
   basic_overview: { title: "Tek Sayfa Özet", sub: "Alacak, borç, kasa ve tüm cariler tek ekranda" },
+  payment_plan: { title: "Aylık Ödeme Planı", sub: "Planlanan ödemeler, patron teyidi, tik ile kapama ve gecikme alarmları" },
   monthly_workspace: { title: "O Ayki Çalışma Ekranı", sub: "Seçili ayın hızlı işlem girişi ve hareket defteri" },
   monthly_archive: { title: "Ay Ay Detay", sub: "Yıl boyunca aylık gelir-gider ve cari özeti" },
   dashboard: { title: "Genel Bakış", sub: "Cari bakiyeler, nakit akışı ve vade durumu" },
@@ -79,6 +85,9 @@ const ui = {
   registerMode: false,
   fastState: { type: "satis_faturasi", accountName: "" },
   basicFilters: { search: "", type: "all" },
+  planMonth: currentYM,
+  planFilter: "all",
+  planAutoSyncLedger: localStorage.getItem("cari_pro_plan_auto_ledger") !== "0",
   workMonth: currentYM,
   workFilter: "all",
   archiveYear: Number(currentYM.slice(0, 4)),
@@ -288,6 +297,7 @@ function applyAppMode(mode, switchView = true) {
     if (ui.appMode === "basic") {
       const allowedBasic = [
         "basic_overview",
+        "payment_plan",
         "monthly_workspace",
         "monthly_archive",
         "account_detail",
@@ -375,6 +385,17 @@ function updateChrome() {
     badge.textContent = String(overdueCount);
     badge.classList.toggle("hidden", overdueCount === 0);
   }
+
+  // Ödeme planı uyarı rozeti (zamanı geçen + teyit bekleyen)
+  const planAlerts = getPaymentPlanAlerts(store.state);
+  const planCount = planAlerts.overdue.length || planAlerts.unconfirmed.length;
+  ["nav-plan-badge-basic", "nav-plan-badge-detailed"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.textContent = String(planCount);
+      el.classList.toggle("hidden", planCount === 0);
+    }
+  });
 }
 
 // --- Chart.js Yönetimi ---
@@ -693,6 +714,13 @@ function renderCurrentView(preserveFocusId = null, caretPos = null) {
 
   if (ui.view === "basic_overview") {
     root.innerHTML = renderBasicOverviewView(state, ui.basicFilters, ui.fastState);
+  } else if (ui.view === "payment_plan") {
+    root.innerHTML = renderPaymentPlanView(
+      state,
+      ui.planMonth,
+      ui.planFilter,
+      ui.planAutoSyncLedger
+    );
   } else if (ui.view === "monthly_workspace") {
     root.innerHTML = renderMonthlyWorkspaceView(state, ui.workMonth, ui.workFilter, ui.fastState);
   } else if (ui.view === "monthly_archive") {
@@ -933,6 +961,193 @@ function bindViewHandlers() {
     basicType.addEventListener("change", (e) => {
       ui.basicFilters.type = e.target.value;
       renderCurrentView();
+    });
+  }
+
+  // --- AYLIK ÖDEME PLANI HANDLERS ---
+  const btnPlanPrev = document.getElementById("btn-plan-prev-month");
+  if (btnPlanPrev) {
+    btnPlanPrev.addEventListener("click", () => {
+      ui.planMonth = shiftMonthKey(ui.planMonth, -1);
+      renderCurrentView();
+    });
+  }
+  const btnPlanNext = document.getElementById("btn-plan-next-month");
+  if (btnPlanNext) {
+    btnPlanNext.addEventListener("click", () => {
+      ui.planMonth = shiftMonthKey(ui.planMonth, 1);
+      renderCurrentView();
+    });
+  }
+  const btnPlanToday = document.getElementById("btn-plan-today");
+  if (btnPlanToday) {
+    btnPlanToday.addEventListener("click", () => {
+      ui.planMonth = todayISO().slice(0, 7);
+      renderCurrentView();
+    });
+  }
+  const inpPlanMonth = document.getElementById("input-plan-month");
+  if (inpPlanMonth) {
+    inpPlanMonth.addEventListener("change", (e) => {
+      if (e.target.value) {
+        ui.planMonth = e.target.value;
+        renderCurrentView();
+      }
+    });
+  }
+
+  root.querySelectorAll("[data-plan-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ui.planFilter = btn.dataset.planFilter;
+      renderCurrentView();
+    });
+  });
+
+  const chkAutoLedger = document.getElementById("chk-plan-auto-ledger");
+  if (chkAutoLedger) {
+    chkAutoLedger.addEventListener("change", (e) => {
+      ui.planAutoSyncLedger = e.target.checked;
+      localStorage.setItem("cari_pro_plan_auto_ledger", e.target.checked ? "1" : "0");
+    });
+  }
+
+  const planForm = document.getElementById("plan-fast-form");
+  if (planForm) {
+    planForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(planForm).entries());
+      const partyName = String(data.partyName || "").trim();
+      const amount = Number(data.amount);
+      if (!partyName || !amount || amount <= 0) {
+        showToast("Firma adı ve geçerli tutar girin.", "error");
+        return;
+      }
+      const matchAcc = store.state.accounts.find(
+        (a) => a.name.trim().toLocaleLowerCase("tr-TR") === partyName.toLocaleLowerCase("tr-TR")
+      );
+      try {
+        await store.savePaymentPlan({
+          month: (data.dueDate || "").slice(0, 7) || ui.planMonth,
+          dueDate: data.dueDate,
+          direction: "odeme",
+          partyName,
+          accountId: matchAcc?.id || "",
+          description: data.description || "",
+          amount,
+          currency: data.currency || "TRY",
+          patronConfirmed: false,
+          paid: false
+        });
+        showToast(`Plana eklendi: ${partyName} (${formatMoney(amount, data.currency || "TRY")})`);
+        setTimeout(() => {
+          document.querySelector("#plan-fast-form [name='partyName']")?.focus();
+        }, 30);
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  }
+
+  root.querySelectorAll("[data-toggle-paid]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const paid = await store.togglePlanPaid(btn.dataset.togglePaid, ui.planAutoSyncLedger);
+        showToast(
+          paid
+            ? ui.planAutoSyncLedger
+              ? "Ödeme yapıldı ✓ (Kasa & cariye işlendi)"
+              : "Ödeme yapıldı olarak işaretlendi ✓"
+            : "Yapıldı işareti kaldırıldı.",
+          paid ? "success" : "info"
+        );
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
+
+  root.querySelectorAll("[data-toggle-patron]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const ok = await store.togglePlanPatronConfirm(btn.dataset.togglePatron);
+        showToast(ok ? "Patron teyidi onaylandı ✓" : "Patron teyidi beklemeye alındı.", "info");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
+
+  root.querySelectorAll("[data-delete-plan]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Bu ödeme planı kalemini silmek istediğinize emin misiniz?")) return;
+      try {
+        await store.deletePaymentPlan(btn.dataset.deletePlan);
+        showToast("Ödeme kalemi silindi.");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
+
+  const openBossMail = () => {
+    const { subject, body } = buildBossSummaryText(store.state, ui.planMonth);
+    const to = encodeURIComponent(store.state.settings.bossEmails || "");
+    const url = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    window.location.href = url;
+  };
+  const copyBossSummary = async () => {
+    const { body } = buildBossSummaryText(store.state, ui.planMonth);
+    try {
+      await navigator.clipboard.writeText(body);
+      showToast("Patron özet raporu kopyalandı! WhatsApp veya maile yapıştırabilirsiniz.");
+    } catch (_) {
+      prompt("Özet metni kopyalayın:", body);
+    }
+  };
+
+  ["btn-plan-boss-mailto", "btn-plan-boss-mailto-2"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("click", openBossMail);
+  });
+  ["btn-plan-copy-summary", "btn-plan-copy-summary-2"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("click", copyBossSummary);
+  });
+
+  const bossEmailForm = document.getElementById("plan-boss-emails-form");
+  if (bossEmailForm) {
+    bossEmailForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const emails = new FormData(bossEmailForm).get("bossEmails") || "";
+      try {
+        await store.saveSettings({ bossEmails: emails });
+        showToast("Patron bildirim e-postaları kaydedildi.");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  }
+
+  const btnPlanExport = document.getElementById("btn-plan-export-xlsx");
+  if (btnPlanExport) {
+    btnPlanExport.addEventListener("click", () => {
+      const rows = (store.state.paymentPlans || [])
+        .filter((p) => p.month === ui.planMonth)
+        .sort((a, b) => (a.dueDate || "").localeCompare(b.dueDate || ""))
+        .map((p) => ({
+          "Ödeme Tarihi": formatDateTR(p.dueDate),
+          "Firma / Kalem": p.partyName,
+          "Açıklama": p.description || "",
+          "Tutar": Number(p.amount),
+          "Para Birimi": p.currency,
+          "Patron Teyidi": p.patronConfirmed ? "Teyitli" : "Teyit Bekliyor",
+          "Ödeme Durumu": p.paid ? "Yapıldı" : "Bekliyor"
+        }));
+      if (exportToExcel(rows, `odeme-plani-${ui.planMonth}`, formatMonthLabelTR(ui.planMonth))) {
+        showToast(`${formatMonthLabelTR(ui.planMonth)} ödeme planı Excel olarak indirildi.`);
+      } else {
+        showToast("Bu ayda dışa aktarılacak plan kaydı yok.", "info");
+      }
     });
   }
 

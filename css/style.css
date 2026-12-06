@@ -1683,7 +1683,120 @@ table.data-table tbody tr:last-child td {
   font-size: 12px;
 }
 
+/* ================= AYLIK ÖDEME PLANI (TİK, PATRON TEYİDİ, KIRMIZI ALARM) ================= */
+.plan-entry-grid {
+  display: grid;
+  grid-template-columns: 1.5fr 1.4fr 0.95fr 0.9fr 0.7fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.plan-entry-grid .input,
+.plan-entry-grid .select {
+  width: 100%;
+  height: 40px;
+}
+
+.plan-entry-grid .btn-primary {
+  height: 40px;
+  padding: 0 18px;
+}
+
+.plan-alert-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+.plan-alert-bar.danger {
+  background: rgba(225, 29, 72, 0.12);
+  border: 1.5px solid rgba(225, 29, 72, 0.45);
+  color: var(--rose);
+}
+
+.plan-alert-bar.warn {
+  background: var(--amber-soft);
+  border: 1.5px solid rgba(217, 119, 6, 0.4);
+  color: var(--amber);
+}
+
+.plan-check-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 2px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  transition: all 0.14s ease;
+}
+
+.plan-check-btn:hover {
+  border-color: var(--emerald);
+  transform: scale(1.06);
+}
+
+.plan-check-btn.checked {
+  background: var(--emerald);
+  border-color: var(--emerald);
+  color: #ffffff;
+}
+
+/* Zamanı geçmiş satır — belirgin KIRMIZI alarm */
+table.plan-table tbody tr.plan-row-overdue {
+  background: rgba(225, 29, 72, 0.11) !important;
+  box-shadow: inset 4px 0 0 #e11d48;
+}
+
+table.plan-table tbody tr.plan-row-overdue:hover {
+  background: rgba(225, 29, 72, 0.17) !important;
+}
+
+/* Teyit bekleyen (henüz süresi geçmemiş) satır — hafif sarı şerit */
+table.plan-table tbody tr.plan-row-unconfirmed {
+  box-shadow: inset 4px 0 0 #f59e0b;
+}
+
+/* Ödenen (Tikli) satır */
+table.plan-table tbody tr.plan-row-paid {
+  opacity: 0.68;
+  box-shadow: inset 4px 0 0 #10b981;
+}
+
+table.plan-table tbody tr.plan-row-paid .plan-title {
+  text-decoration: line-through;
+}
+
+.badge-rose-solid {
+  background: #e11d48;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.plan-confirm-btn.pending {
+  background: var(--amber-soft);
+  border-color: rgba(217, 119, 6, 0.45);
+  color: var(--amber);
+}
+
+.plan-confirm-btn.confirmed {
+  background: var(--emerald-soft);
+  border-color: rgba(5, 150, 105, 0.4);
+  color: var(--emerald);
+}
+
 @media (max-width: 1180px) {
+  .plan-entry-grid { grid-template-columns: 1fr 1fr; }
   .quick-action-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .basic-layout { grid-template-columns: 1fr; }
   .inline-entry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

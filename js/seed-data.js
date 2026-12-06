@@ -10,6 +10,7 @@ export function createSeedData() {
     taxNo: "6490812345",
     phone: "+90 216 444 0 512",
     address: "Kozyatağı Mah. Değirmen Sok. No:18 Kat:4 Kadıköy / İstanbul",
+    bossEmails: "",
     baseCurrency: "TRY",
     rates: {
       TRY: 1,
@@ -504,5 +505,85 @@ export function createSeedData() {
     }
   ];
 
-  return { settings, vaults, accounts, transactions };
+  const thisMonth = today.slice(0, 7);
+  const paymentPlans = [
+    {
+      id: "plan_01",
+      month: thisMonth,
+      dueDate: addDaysISO(today, -3), // Zamanı geçmiş -> KIRMIZI!
+      direction: "odeme",
+      partyName: "Ege Kablo ve Pano Sanayi A.Ş.",
+      accountId: "acc_ege_kablo",
+      description: "Demir profil & malzeme 1. taksit ödemesi",
+      amount: 42500,
+      currency: "TRY",
+      patronConfirmed: false,
+      patronConfirmedAt: "",
+      paid: false,
+      paidAt: "",
+      linkedTxId: "",
+      note: "Patron onayı bekleniyor",
+      createdAt: nowIso,
+      updatedAt: nowIso
+    },
+    {
+      id: "plan_02",
+      month: thisMonth,
+      dueDate: addDaysISO(today, 2),
+      direction: "odeme",
+      partyName: "Atölye Kira & Elektrik",
+      accountId: "",
+      description: "Aylık atölye kirası ve elektrik faturası",
+      amount: 28000,
+      currency: "TRY",
+      patronConfirmed: false,
+      patronConfirmedAt: "",
+      paid: false,
+      paidAt: "",
+      linkedTxId: "",
+      note: "",
+      createdAt: nowIso,
+      updatedAt: nowIso
+    },
+    {
+      id: "plan_03",
+      month: thisMonth,
+      dueDate: addDaysISO(today, 6),
+      direction: "odeme",
+      partyName: "Nordic Industrial Sensors GmbH",
+      accountId: "acc_nordic",
+      description: "Aksesuar & motor sevkiyat ödemesi",
+      amount: 1200,
+      currency: "EUR",
+      patronConfirmed: true,
+      patronConfirmedAt: nowIso,
+      paid: false,
+      paidAt: "",
+      linkedTxId: "",
+      note: "Patron onayladı, havale bekleniyor",
+      createdAt: nowIso,
+      updatedAt: nowIso
+    },
+    {
+      id: "plan_04",
+      month: thisMonth,
+      dueDate: addDaysISO(today, -6),
+      direction: "odeme",
+      partyName: "SGK & Vergi Ödemesi",
+      accountId: "",
+      description: "Personel SGK prim ödemesi",
+      amount: 19600,
+      currency: "TRY",
+      patronConfirmed: true,
+      patronConfirmedAt: nowIso,
+      paid: true,
+      paidAt: nowIso,
+      linkedTxId: "",
+      note: "Ödendi",
+      createdAt: nowIso,
+      updatedAt: nowIso
+    }
+  ];
+
+  return { settings, vaults, accounts, transactions, paymentPlans };
 }

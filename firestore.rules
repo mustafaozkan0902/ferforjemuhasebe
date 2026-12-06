@@ -17,6 +17,7 @@ rules_version = '2';
 //      - taxNo:        string (optional, 0..30 chars)
 //      - phone:        string (optional, 0..40 chars)
 //      - address:      string (optional, 0..400 chars)
+//      - bossEmails:   string (optional, 0..300 chars)
 //      - baseCurrency: string (optional, enum: ['TRY', 'USD', 'EUR'])
 //      - rates:        map    (optional, exact keys ['TRY', 'USD', 'EUR'],
 //                              each a finite positive number > 0 and <= 10,000,000)
@@ -76,6 +77,26 @@ rules_version = '2';
 //      - description:    string (optional, 0..500 chars)
 //      - createdAt:      string (1..40 chars) or timestamp (required, immutable on update)
 //      - updatedAt:      string (1..40 chars) or timestamp (required)
+//
+// 5. Collection: users/{userId}/paymentPlans/{planId}
+//    Purpose: Aylık Ödeme Planı (Monthly Payment Plans).
+//    Allowed Fields:
+//      - month:             string (required, 7..10 chars)
+//      - dueDate:           string (required, 8..20 chars)
+//      - direction:         string (required, enum: ['odeme', 'tahsilat'])
+//      - partyName:         string (required, 1..150 chars)
+//      - accountId:         string (optional, 0..100 chars)
+//      - description:       string (optional, 0..500 chars)
+//      - amount:            number (required, finite > 0 and <= 1e12)
+//      - currency:          string (required, enum: ['TRY', 'USD', 'EUR'])
+//      - patronConfirmed:   bool   (required)
+//      - patronConfirmedAt: string (optional, 0..40 chars)
+//      - paid:              bool   (required)
+//      - paidAt:            string (optional, 0..40 chars)
+//      - linkedTxId:        string (optional, 0..100 chars)
+//      - note:              string (optional, 0..500 chars)
+//      - createdAt:         string (1..40 chars) or timestamp (required, immutable on update)
+//      - updatedAt:         string (1..40 chars) or timestamp (required)
 //
 // ===============================================================
 
@@ -174,7 +195,7 @@ service cloud.firestore {
     function isValidUserSettings(data) {
       return hasOnlyAllowedFields(data, [
                'companyName', 'taxOffice', 'taxNo', 'phone',
-               'address', 'baseCurrency', 'rates', 'updatedAt'
+               'address', 'bossEmails', 'baseCurrency', 'rates', 'updatedAt'
              ]) &&
              data.keys().size() > 0 &&
              isValidOptionalString(data, 'companyName', 0, 150) &&
@@ -182,6 +203,7 @@ service cloud.firestore {
              isValidOptionalString(data, 'taxNo', 0, 30) &&
              isValidOptionalString(data, 'phone', 0, 40) &&
              isValidOptionalString(data, 'address', 0, 400) &&
+             isValidOptionalString(data, 'bossEmails', 0, 300) &&
              (!('baseCurrency' in data) || isValidCurrency(data.baseCurrency)) &&
              (!('rates' in data) || isValidRatesMap(data.rates)) &&
              (!('updatedAt' in data) || isValidTimestampOrDateString(data.updatedAt));
@@ -270,6 +292,35 @@ service cloud.firestore {
              isValidTimestampOrDateString(data.updatedAt);
     }
 
+    function isValidPaymentPlan(data) {
+      return hasOnlyAllowedFields(data, [
+               'month', 'dueDate', 'direction', 'partyName', 'accountId',
+               'description', 'amount', 'currency', 'patronConfirmed',
+               'patronConfirmedAt', 'paid', 'paidAt', 'linkedTxId', 'note',
+               'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'month', 'dueDate', 'direction', 'partyName', 'amount',
+               'currency', 'patronConfirmed', 'paid', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidString(data, 'month', 7, 10) &&
+             isValidString(data, 'dueDate', 8, 20) &&
+             data.direction is string && data.direction in ['odeme', 'tahsilat'] &&
+             isValidString(data, 'partyName', 1, 150) &&
+             isValidOptionalString(data, 'accountId', 0, 100) &&
+             isValidOptionalString(data, 'description', 0, 500) &&
+             isPositiveFiniteNumber(data.amount, 1000000000000) &&
+             isValidCurrency(data.currency) &&
+             data.patronConfirmed is bool &&
+             isValidOptionalString(data, 'patronConfirmedAt', 0, 40) &&
+             data.paid is bool &&
+             isValidOptionalString(data, 'paidAt', 0, 40) &&
+             isValidOptionalString(data, 'linkedTxId', 0, 100) &&
+             isValidOptionalString(data, 'note', 0, 500) &&
+             isValidTimestampOrDateString(data.createdAt) &&
+             isValidTimestampOrDateString(data.updatedAt);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -307,6 +358,16 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidTransaction(request.resource.data);
         allow update: if isOwner(userId) &&
                          isValidTransaction(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId);
+      }
+
+      // 5. Aylık Ödeme Planı (Monthly Payment Plans)
+      match /paymentPlans/{planId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidPaymentPlan(request.resource.data);
+        allow update: if isOwner(userId) &&
+                         isValidPaymentPlan(request.resource.data) &&
                          areImmutableFieldsUnchanged(['createdAt']);
         allow delete: if isOwner(userId);
       }

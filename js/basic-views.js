@@ -15,6 +15,7 @@ import {
   escapeHtml
 } from "./utils.js";
 import { getDueItems } from "./views.js";
+import { getPaymentPlanAlerts } from "./payment-plan-view.js";
 
 export const TR_MONTH_NAMES = [
   "Ocak",
@@ -203,7 +204,26 @@ export function renderBasicOverviewView(state, filters, fastState = {}) {
     .sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || "").localeCompare(a.createdAt || ""))
     .slice(0, 6);
 
+  const planAlerts = getPaymentPlanAlerts(state);
+  const planBanner =
+    planAlerts.overdue.length > 0 || planAlerts.unconfirmed.length > 0
+      ? `
+      <div class="plan-alert-bar ${planAlerts.overdue.length > 0 ? "danger" : "warn"}">
+        <div>
+          <strong>Ödeme Planı:</strong>
+          ${planAlerts.overdue.length > 0 ? `<strong>🔴 ${planAlerts.overdue.length} zamanı geçmiş</strong>` : ""}
+          ${planAlerts.unconfirmed.length > 0 ? `<span> • <strong>🟠 ${planAlerts.unconfirmed.length} patron teyidi bekliyor</strong></span>` : ""}
+        </div>
+        <button type="button" class="btn btn-sm ${planAlerts.overdue.length > 0 ? "btn-rose" : "btn-primary"}" data-goto-view="payment_plan">
+          Ödeme Planını Aç →
+        </button>
+      </div>
+    `
+      : "";
+
   return `
+    ${planBanner}
+
     <!-- 3 Sade Ana Rakam -->
     <div class="basic-kpi-strip">
       <div class="basic-kpi-item">
