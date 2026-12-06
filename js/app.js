@@ -15,6 +15,8 @@ import {
   exportToExcel,
   printStatementPDF,
   fetchLiveExchangeRates,
+  parseCompanyExcelFile,
+  downloadCompanyExcelTemplate,
   todayISO
 } from "./utils.js";
 import {
@@ -622,7 +624,7 @@ function getCompanyHistory() {
   }
 }
 
-function appendCompanyHistory(prev, next) {
+function appendCompanyHistory(prev, next, customNote = "") {
   const fieldLabels = {
     companyName: "Firma Ünvanı",
     taxOffice: "Vergi Dairesi",
@@ -633,7 +635,11 @@ function appendCompanyHistory(prev, next) {
   const changed = Object.keys(fieldLabels)
     .filter((k) => String(prev?.[k] || "") !== String(next?.[k] || ""))
     .map((k) => fieldLabels[k]);
-  const summary = changed.length > 0 ? `Güncellenen: ${changed.join(", ")}` : "Bilgiler doğrulandı / kaydedildi";
+  const summary = customNote
+    ? `${customNote}${changed.length ? ` • ${changed.join(", ")}` : ""}`
+    : changed.length > 0
+    ? `Güncellenen: ${changed.join(", ")}`
+    : "Bilgiler doğrulandı / kaydedildi";
   const list = [
     {
       at: new Date().toLocaleString("tr-TR"),
@@ -643,6 +649,36 @@ function appendCompanyHistory(prev, next) {
     ...getCompanyHistory()
   ].slice(0, 20);
   localStorage.setItem("cari_pro_company_history_v1", JSON.stringify(list));
+}
+
+async function bulkImportAccountsFromRows(rows) {
+  let added = 0;
+  let updated = 0;
+  for (const r of rows) {
+    const name = String(r.companyName || "").trim();
+    if (!name) continue;
+    const existing = store.state.accounts.find(
+      (a) => a.name.trim().toLocaleLowerCase("tr-TR") === name.toLocaleLowerCase("tr-TR")
+    );
+    await store.saveAccount({
+      id: existing?.id,
+      name,
+      type: r.type || existing?.type || "musteri",
+      contactName: r.contactName ?? existing?.contactName ?? "",
+      phone: r.phone ?? existing?.phone ?? "",
+      email: r.email ?? existing?.email ?? "",
+      taxOffice: r.taxOffice ?? existing?.taxOffice ?? "",
+      taxNo: r.taxNo ?? existing?.taxNo ?? "",
+      address: r.address ?? existing?.address ?? "",
+      currency: r.currency || existing?.currency || "TRY",
+      riskLimit: r.riskLimit ?? existing?.riskLimit ?? 0,
+      openingBalance: r.openingBalance ?? existing?.openingBalance ?? 0,
+      notes: r.notes ?? existing?.notes ?? ""
+    });
+    if (existing) updated++;
+    else added++;
+  }
+  return { added, updated };
 }
 
 // --- Ana Render Döngüsü ---
@@ -975,6 +1011,22 @@ function bindViewHandlers() {
   const btnExpAcc = document.getElementById("btn-export-accounts-xlsx");
   if (btnExpAcc) btnExpAcc.addEventListener("click", exportBalancesExcel);
 
+  const inpImpAccExcel = document.getElementById("input-import-accounts-excel");
+  if (inpImpAccExcel) {
+    inpImpAccExcel.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const rows = await parseCompanyExcelFile(file);
+        const res = await bulkImportAccountsFromRows(rows);
+        showToast(`Excel yüklendi: ${res.added} yeni cari eklendi, ${res.updated} cari güncellendi.`);
+      } catch (err) {
+        showToast("Excel yüklenemedi: " + err.message, "error");
+      }
+      e.target.value = "";
+    });
+  }
+
   // Cari Detay Ekstre Filtre & Dışa Aktarım
   const detFrom = document.getElementById("detail-date-from");
   if (detFrom) detFrom.addEventListener("change", (e) => { ui.detailFilters.dateFrom = e.target.value; renderCurrentView(); });
@@ -1059,6 +1111,53 @@ function bindViewHandlers() {
   if (btnRepBal) btnRepBal.addEventListener("click", exportBalancesExcel);
   const btnRepLed = document.getElementById("btn-report-export-ledger");
   if (btnRepLed) btnRepLed.addEventListener("click", exportTransactionsExcel);
+
+  // Firma Bilgileri Excel Şablon & Yükleme
+  const btnCompTpl = document.getElementById("btn-download-company-template");
+  if (btnCompTpl) {
+    btnCompTpl.addEventListener("click", () => {
+      downloadCompanyExcelTemplate();
+      showToast("Örnek Excel şablonu indirildi.");
+    });
+  }
+
+  const inpCompExcel = document.getElementById("input-import-company-excel");
+  if (inpCompExcel) {
+    inpCompExcel.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const rows = await parseCompanyExcelFile(file);
+        if (rows.length > 1) {
+          const asAccounts = confirm(
+            `Excel dosyasında ${rows.length} adet firma bulundu.\n\n• TAMAM: Hepsini Cari Hesaplar (Müşteri/Tedarikçi) olarak toplu ekle\n• İPTAL: Sadece 1. satırı kendi Firma Bilgileriniz olarak kaydet`
+          );
+          if (asAccounts) {
+            const res = await bulkImportAccountsFromRows(rows);
+            showToast(`Excel yüklendi: ${res.added} yeni firma eklendi, ${res.updated} firma güncellendi.`);
+            e.target.value = "";
+            return;
+          }
+        }
+        const first = rows[0];
+        const prev = { ...store.state.settings };
+        const next = {
+          companyName: first.companyName || prev.companyName || "",
+          taxOffice: first.taxOffice ?? prev.taxOffice ?? "",
+          taxNo: first.taxNo ?? prev.taxNo ?? "",
+          phone: first.phone ?? prev.phone ?? "",
+          address: first.address ?? prev.address ?? ""
+        };
+        await store.saveSettings(next);
+        appendCompanyHistory(prev, next, `Excel dosyasından yüklendi (${file.name})`);
+        renderCurrentView();
+        showToast("Firma bilgileri Excel dosyasından başarıyla yüklendi!");
+      } catch (err) {
+        showToast("Excel okunamadı: " + err.message, "error");
+      }
+      e.target.value = "";
+    });
+  }
 
   // Firma Bilgileri
   const companyForm = document.getElementById("settings-company-form");

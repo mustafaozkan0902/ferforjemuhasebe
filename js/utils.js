@@ -487,3 +487,152 @@ export async function fetchLiveExchangeRates() {
   const eurToTry = Number((1 / data.rates.EUR).toFixed(4));
   return { TRY: 1, USD: usdToTry, EUR: eurToTry };
 }
+
+// Türkçe karakter normalizasyonu (Excel başlık eşleştirme için)
+function normHeader(str) {
+  return String(str || "")
+    .trim()
+    .toLocaleLowerCase("tr-TR")
+    .replace(/ğ/g, "g")
+    .replace(/ü/g, "u")
+    .replace(/ş/g, "s")
+    .replace(/ı/g, "i")
+    .replace(/İ/g, "i")
+    .replace(/ö/g, "o")
+    .replace(/ç/g, "c")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function matchCompanyFieldKey(rawKey) {
+  const k = normHeader(rawKey);
+  if (!k) return null;
+  if (["firma unvani", "firma adi", "firma", "unvan", "cari unvani", "cari adi", "sirket", "sirket adi", "isletme adi", "ad", "name", "company", "companyname"].includes(k)) return "companyName";
+  if (["vergi dairesi", "vd", "v d", "taxoffice", "tax office"].includes(k)) return "taxOffice";
+  if (["vergi no", "vkn", "tckn", "tc", "vergi numarasi", "vergi kimlik no", "taxno", "tax no"].includes(k)) return "taxNo";
+  if (["telefon", "tel", "gsm", "cep", "cep telefonu", "phone"].includes(k)) return "phone";
+  if (["adres", "acik adres", "fatura adresi", "address"].includes(k)) return "address";
+  if (["yetkili", "yetkili kisi", "ilgili", "ilgili kisi", "contact", "contactname"].includes(k)) return "contactName";
+  if (["eposta", "e posta", "email", "mail"].includes(k)) return "email";
+  if (["tip", "cari tipi", "tur", "type"].includes(k)) return "type";
+  if (["para birimi", "doviz", "birim", "currency"].includes(k)) return "currency";
+  if (["acilis bakiyesi", "devir", "devir bakiyesi", "bakiye", "openingbalance"].includes(k)) return "openingBalance";
+  if (["risk limiti", "limit", "risklimit"].includes(k)) return "riskLimit";
+  if (["not", "notlar", "aciklama", "notes"].includes(k)) return "notes";
+  return null;
+}
+
+function parseLocalizedNumber(val) {
+  if (typeof val === "number") return isFinite(val) ? val : 0;
+  const s = String(val || "").trim();
+  if (!s) return 0;
+  // "12.500,50" -> 12500.50 veya "12500.50" -> 12500.50
+  const cleaned = s.includes(",") && s.includes(".")
+    ? s.replace(/\./g, "").replace(",", ".")
+    : s.includes(",")
+    ? s.replace(",", ".")
+    : s;
+  const n = parseFloat(cleaned.replace(/[^0-9.-]/g, ""));
+  return isFinite(n) ? n : 0;
+}
+
+function normalizeRowToCompany(rawRow) {
+  const out = {};
+  for (const [k, v] of Object.entries(rawRow)) {
+    const field = matchCompanyFieldKey(k);
+    if (!field) continue;
+    const strVal = String(v ?? "").trim();
+    if (field === "openingBalance" || field === "riskLimit") {
+      out[field] = parseLocalizedNumber(v);
+    } else if (field === "type") {
+      const nt = normHeader(strVal);
+      if (nt.includes("tedarik")) out.type = "tedarikci";
+      else if (nt.includes("her") || nt.includes("ikisi")) out.type = "her_ikisi";
+      else out.type = "musteri";
+    } else if (field === "currency") {
+      const cu = strVal.toUpperCase();
+      out.currency = ["TRY", "USD", "EUR"].includes(cu) ? cu : cu === "TL" ? "TRY" : "TRY";
+    } else {
+      out[field] = strVal;
+    }
+  }
+  return out;
+}
+
+// Excel (.xlsx / .xls / .csv) dosyasından firma bilgilerini okur
+export async function parseCompanyExcelFile(file) {
+  let rawRows = [];
+  let matrix = [];
+
+  if (window.XLSX) {
+    const buf = await file.arrayBuffer();
+    const wb = window.XLSX.read(buf, { type: "array" });
+    const firstSheetName = wb.SheetNames[0];
+    if (!firstSheetName) throw new Error("Excel dosyasında sayfa bulunamadı.");
+    const ws = wb.Sheets[firstSheetName];
+    matrix = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+    rawRows = window.XLSX.utils.sheet_to_json(ws, { defval: "" });
+  } else {
+    // Fallback CSV okuyucu
+    const text = await file.text();
+    const lines = text.split(/\r?\n/).filter((l) => l.trim());
+    const sep = lines[0]?.includes(";") ? ";" : ",";
+    matrix = lines.map((line) =>
+      line.split(sep).map((c) => c.trim().replace(/^"|"$/g, "").replace(/""/g, '"'))
+    );
+    if (matrix.length >= 2) {
+      const headers = matrix[0];
+      rawRows = matrix.slice(1).map((r) => {
+        const obj = {};
+        headers.forEach((h, i) => {
+          obj[h] = r[i] ?? "";
+        });
+        return obj;
+      });
+    }
+  }
+
+  // 1) Önce standart yatay tablo formatını dene (satır 1 başlıklar, satır 2+ veriler)
+  const parsedTable = rawRows
+    .map(normalizeRowToCompany)
+    .filter((r) => r.companyName || r.taxNo || r.phone || r.address);
+
+  if (parsedTable.length > 0) {
+    return parsedTable;
+  }
+
+  // 2) Yatay eşleşme yoksa dikey 2 sütunlu (Alan | Değer) formatını dene
+  const verticalObj = {};
+  for (const row of matrix) {
+    if (!Array.isArray(row) || row.length < 2) continue;
+    const field = matchCompanyFieldKey(row[0]);
+    if (field && String(row[1] ?? "").trim() !== "") {
+      verticalObj[field] = String(row[1]).trim();
+    }
+  }
+  if (verticalObj.companyName || verticalObj.taxNo || verticalObj.phone || verticalObj.address) {
+    return [verticalObj];
+  }
+
+  throw new Error(
+    "Excel sütunları tanınamadı. Lütfen 'Firma Ünvanı', 'Vergi Dairesi', 'Vergi No', 'Telefon', 'Adres' başlıklarını kullanın veya 'Excel Şablonu' butonundan örnek şablonu indirin."
+  );
+}
+
+export function downloadCompanyExcelTemplate() {
+  const sample = [
+    {
+      "Firma Ünvanı": "Özkan Ferforje & Metal Sanayi Ltd. Şti.",
+      "Vergi Dairesi": "Kadıköy Vergi Dairesi",
+      "Vergi No": "6490812345",
+      "Telefon": "0532 000 00 00",
+      "Adres": "Örnek Mah. Sanayi Cad. No:12 İstanbul",
+      "Tip": "Müşteri",
+      "Yetkili": "Mustafa Özkan",
+      "E-posta": "info@firmaniz.com",
+      "Para Birimi": "TRY",
+      "Açılış Bakiyesi": 0
+    }
+  ];
+  return exportToExcel(sample, "firma-bilgileri-sablon", "Firma Bilgileri");
+}

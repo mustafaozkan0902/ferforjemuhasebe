@@ -325,6 +325,10 @@ export function renderAccountsView(state, filters) {
       </div>
       <div class="filter-group">
         <button type="button" class="btn" id="btn-export-accounts-xlsx">Excel İndir</button>
+        <label class="btn" style="cursor:pointer;">
+          Excel ile Yükle
+          <input type="file" id="input-import-accounts-excel" accept=".xlsx,.xls,.csv" class="hidden" />
+        </label>
         <button type="button" class="btn btn-primary" id="btn-new-account">+ Yeni Cari Kart</button>
       </div>
     </div>
@@ -1134,6 +1138,16 @@ export function renderCompanyProfileView(state, historyList = []) {
             <h3 class="panel-title">Firma Bilgileri</h3>
             <p class="panel-sub">Fatura/ekstre başlıklarında ve üst menüde kullanılacak resmi firma bilgileri</p>
           </div>
+          <div class="filter-group">
+            <button type="button" class="btn btn-sm" id="btn-download-company-template">Excel Şablonu</button>
+            <label class="btn btn-sm btn-emerald" style="cursor:pointer;">
+              Excel ile Yükle
+              <input type="file" id="input-import-company-excel" accept=".xlsx,.xls,.csv" class="hidden" />
+            </label>
+          </div>
+        </div>
+        <div style="padding:10px 20px;background:var(--bg-subtle);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;">
+          <span class="text-muted">Tek satırlı Excel kendi firma bilginizi günceller; çok satırlı liste cari firmaları toplu ekler.</span>
           <span class="badge badge-indigo">Son Güncelleme: ${escapeHtml(updatedText)}</span>
         </div>
         <form id="settings-company-form" class="panel-body">
