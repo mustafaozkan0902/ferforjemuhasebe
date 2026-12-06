@@ -1119,44 +1119,47 @@ export function renderReportsView(state) {
   `;
 }
 
-// 8. AYARLAR & BULUT SENKRONİZASYONU
-export function renderSettingsView(state, mode) {
+// 8. FİRMA BİLGİLERİ (Sadece Firma Bilgileri, Canlı Önizleme ve Güncelleme Geçmişi)
+export function renderCompanyProfileView(state, historyList = []) {
   const s = state.settings;
-  const fb = store.getFirebaseSummary();
+  const updatedText = s.updatedAt
+    ? new Date(s.updatedAt).toLocaleString("tr-TR")
+    : "Henüz güncellenmedi";
 
   return `
-    <div class="grid-2-equal">
+    <div class="grid-2">
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h3 class="panel-title">Firma Bilgileri (PDF Ekstre Başlığı)</h3>
-            <p class="panel-sub">Oluşturulan PDF ekstrelerde üst bilgi olarak yer alır</p>
+            <h3 class="panel-title">Firma Bilgileri</h3>
+            <p class="panel-sub">Fatura/ekstre başlıklarında ve üst menüde kullanılacak resmi firma bilgileri</p>
           </div>
+          <span class="badge badge-indigo">Son Güncelleme: ${escapeHtml(updatedText)}</span>
         </div>
         <form id="settings-company-form" class="panel-body">
           <div class="form-grid">
             <div class="form-field full">
-              <label>Firma Ünvanı</label>
-              <input name="companyName" class="input" maxlength="150" value="${escapeHtml(s.companyName || "")}" required />
+              <label>Firma Ünvanı / İşletme Adı *</label>
+              <input name="companyName" class="input" maxlength="150" value="${escapeHtml(s.companyName || "")}" placeholder="Örn: Özkan Ferforje & Metal Sanayi" required />
             </div>
             <div class="form-field">
               <label>Vergi Dairesi</label>
-              <input name="taxOffice" class="input" maxlength="100" value="${escapeHtml(s.taxOffice || "")}" />
+              <input name="taxOffice" class="input" maxlength="100" value="${escapeHtml(s.taxOffice || "")}" placeholder="Örn: Kadıköy Vergi Dairesi" />
             </div>
             <div class="form-field">
-              <label>Vergi No / VKN</label>
-              <input name="taxNo" class="input" maxlength="30" value="${escapeHtml(s.taxNo || "")}" />
+              <label>Vergi No / TCKN</label>
+              <input name="taxNo" class="input" maxlength="30" value="${escapeHtml(s.taxNo || "")}" placeholder="10 veya 11 haneli numara" />
             </div>
             <div class="form-field full">
               <label>Telefon</label>
-              <input name="phone" class="input" maxlength="40" value="${escapeHtml(s.phone || "")}" />
+              <input name="phone" class="input" maxlength="40" value="${escapeHtml(s.phone || "")}" placeholder="+90 5XX XXX XX XX" />
             </div>
             <div class="form-field full">
-              <label>Adres</label>
-              <textarea name="address" class="textarea" maxlength="400">${escapeHtml(s.address || "")}</textarea>
+              <label>Açık Adres</label>
+              <textarea name="address" class="textarea" maxlength="400" placeholder="Atölye / merkez adresiniz...">${escapeHtml(s.address || "")}</textarea>
             </div>
           </div>
-          <div style="margin-top:16px;display:flex;justify-content:flex-end;">
+          <div style="margin-top:18px;display:flex;justify-content:flex-end;">
             <button type="submit" class="btn btn-primary">Firma Bilgilerini Kaydet</button>
           </div>
         </form>
@@ -1166,51 +1169,18 @@ export function renderSettingsView(state, mode) {
         <div class="panel">
           <div class="panel-header">
             <div>
-              <h3 class="panel-title">Döviz Kurları (Çoklu Para Birimi)</h3>
-              <p class="panel-sub">Konsolide raporlar ve dövizli virmanlarda kullanılır</p>
+              <h3 class="panel-title">Ekstre Başlığı Önizleme</h3>
+              <p class="panel-sub">PDF cari ekstrelerde görünecek antet bilgisi</p>
             </div>
-            <button type="button" class="btn btn-sm" id="btn-fetch-live-rates">↻ Canlı Kur Çek</button>
-          </div>
-          <form id="settings-rates-form" class="panel-body">
-            <div class="form-grid">
-              <div class="form-field">
-                <label>1 USD = ? TRY</label>
-                <input name="usdRate" id="input-usd-rate" type="number" step="0.0001" min="0.01" class="input" required value="${s.rates?.USD || 36.45}" />
-              </div>
-              <div class="form-field">
-                <label>1 EUR = ? TRY</label>
-                <input name="eurRate" id="input-eur-rate" type="number" step="0.0001" min="0.01" class="input" required value="${s.rates?.EUR || 39.20}" />
-              </div>
-            </div>
-            <div style="margin-top:14px;display:flex;justify-content:flex-end;">
-              <button type="submit" class="btn btn-primary">Kurları Güncelle</button>
-            </div>
-          </form>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <div>
-              <h3 class="panel-title">Firebase Bulut Senkronizasyonu</h3>
-              <p class="panel-sub">Durum: <strong>${mode === "cloud" ? "Buluta Bağlı (Canlı)" : "Yerel Demo Modu"}</strong></p>
-            </div>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-open-fb-modal-settings">Firebase Config</button>
           </div>
           <div class="panel-body">
-            <p class="text-muted" style="margin:0 0 12px;font-size:12.5px;">
-              ${
-                fb.configured
-                  ? `Kayıtlı Proje: <strong>${escapeHtml(fb.projectId)}</strong> (${escapeHtml(fb.authDomain)})`
-                  : "Henüz bir Firebase projesi bağlanmadı. Firebase Console'dan aldığınız Web Config bilgilerini girerek çoklu cihaz canlı senkronizasyonunu açabilirsiniz."
-              }
-            </p>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              ${
-                mode === "cloud"
-                  ? `<button type="button" class="btn btn-sm" id="btn-migrate-local-cloud">Yerel Verileri Buluta Aktar</button>
-                     <button type="button" class="btn btn-sm" id="btn-seed-cloud">Örnek Demo Verisi Yükle</button>`
-                  : `<button type="button" class="btn btn-sm" id="btn-reset-demo-data">Demo Verilerini Sıfırla</button>`
-              }
+            <div style="border:1px solid var(--border);border-radius:10px;padding:16px;background:var(--bg-subtle);">
+              <div style="font-size:17px;font-weight:800;margin-bottom:4px;">${escapeHtml(s.companyName || "Firma Adı Girilmedi")}</div>
+              <div class="cell-sub" style="font-size:12.5px;">
+                VD: ${escapeHtml(s.taxOffice || "—")} &nbsp;|&nbsp; VKN: ${escapeHtml(s.taxNo || "—")}
+              </div>
+              <div class="cell-sub" style="font-size:12.5px;margin-top:3px;">Tel: ${escapeHtml(s.phone || "—")}</div>
+              <div class="cell-sub" style="font-size:12.5px;margin-top:3px;">${escapeHtml(s.address || "Adres girilmedi")}</div>
             </div>
           </div>
         </div>
@@ -1218,30 +1188,187 @@ export function renderSettingsView(state, mode) {
         <div class="panel">
           <div class="panel-header">
             <div>
-              <h3 class="panel-title">Yedekleme & Yönetici Şifresi</h3>
-              <p class="panel-sub">JSON yedek alma, geri yükleme ve yerel şifre ayarı</p>
+              <h3 class="panel-title">Firma Bilgileri Güncelleme Geçmişi</h3>
+              <p class="panel-sub">Bu sayfada yapılan son değişiklik kayıtları</p>
             </div>
           </div>
-          <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn" id="btn-export-json">JSON Yedek İndir</button>
-              <label class="btn" style="cursor:pointer;">
-                JSON Yedek Yükle
-                <input type="file" id="input-import-json" accept=".json" class="hidden" />
-              </label>
-            </div>
-            ${
-              mode === "local"
-                ? `<form id="settings-local-pass-form" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--border);">
-                     <div class="form-field" style="flex:1;min-width:180px;">
-                       <label>Yeni Yerel Yönetici Şifresi</label>
-                       <input name="newPass" type="password" minlength="4" class="input" placeholder="En az 4 karakter" required />
-                     </div>
-                     <button type="submit" class="btn btn-primary">Şifreyi Güncelle</button>
-                   </form>`
-                : ""
-            }
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Tarih / Saat</th>
+                  <th>Güncellenen Alanlar</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${
+                  historyList.length
+                    ? historyList
+                        .map(
+                          (h) => `
+                        <tr>
+                          <td style="white-space:nowrap;"><strong>${escapeHtml(h.at)}</strong></td>
+                          <td>
+                            <div class="cell-primary">${escapeHtml(h.companyName)}</div>
+                            <div class="cell-sub">${escapeHtml(h.summary)}</div>
+                          </td>
+                        </tr>
+                      `
+                        )
+                        .join("")
+                    : `<tr><td colspan="2"><div class="empty-state" style="padding:20px;">Henüz güncelleme geçmişi yok. Firma bilgilerinizi kaydettiğinizde burada listelenir.</div></td></tr>`
+                }
+              </tbody>
+            </table>
           </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// 9. DÖVİZ KURLARI (Sadece Kurlar & Rapor Para Birimi)
+export function renderExchangeRatesView(state) {
+  const s = state.settings;
+  const rates = s.rates || { TRY: 1, USD: 36.45, EUR: 39.2 };
+
+  return `
+    <div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+      <div class="kpi-card">
+        <div class="kpi-head"><span>Aktif Rapor Para Birimi</span></div>
+        <div class="kpi-value">${escapeHtml(s.baseCurrency || "TRY")}</div>
+        <div class="kpi-sub"><span>Özet kartları bu birime çevrilir</span></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-head"><span>1 USD Karşılığı</span></div>
+        <div class="kpi-value">${formatNumber(rates.USD, 4)} ₺</div>
+        <div class="kpi-sub"><span>Dolar işlem & rapor kuru</span></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-head"><span>1 EUR Karşılığı</span></div>
+        <div class="kpi-value">${formatNumber(rates.EUR, 4)} ₺</div>
+        <div class="kpi-sub"><span>Euro işlem & rapor kuru</span></div>
+      </div>
+    </div>
+
+    <div class="panel" style="max-width:680px;">
+      <div class="panel-header">
+        <div>
+          <h3 class="panel-title">Döviz Kurlarını Güncelle</h3>
+          <p class="panel-sub">Çoklu para birimli bakiyeler ve dövizli virman hesaplamaları için</p>
+        </div>
+        <button type="button" class="btn btn-sm" id="btn-fetch-live-rates">↻ İnternetten Canlı Kur Çek</button>
+      </div>
+      <form id="settings-rates-form" class="panel-body">
+        <div class="form-grid">
+          <div class="form-field">
+            <label>1 USD = ? TRY</label>
+            <input name="usdRate" id="input-usd-rate" type="number" step="0.0001" min="0.01" class="input" required value="${rates.USD}" />
+          </div>
+          <div class="form-field">
+            <label>1 EUR = ? TRY</label>
+            <input name="eurRate" id="input-eur-rate" type="number" step="0.0001" min="0.01" class="input" required value="${rates.EUR}" />
+          </div>
+        </div>
+        <div style="margin-top:16px;display:flex;justify-content:flex-end;">
+          <button type="submit" class="btn btn-primary">Kurları Kaydet</button>
+        </div>
+      </form>
+    </div>
+  `;
+}
+
+// 10. BULUT & FİREBASE (Sadece Bulut Bağlantısı & Veri Aktarımı)
+export function renderCloudSyncView(state, mode) {
+  const fb = store.getFirebaseSummary();
+
+  return `
+    <div class="panel" style="max-width:740px;">
+      <div class="panel-header">
+        <div>
+          <h3 class="panel-title">Firebase Bulut Senkronizasyonu</h3>
+          <p class="panel-sub">Tüm cihazlardan eş zamanlı erişim ve canlı Firestore bağlantısı</p>
+        </div>
+        <span class="badge ${mode === "cloud" ? "badge-emerald" : "badge-amber"}">
+          ${mode === "cloud" ? "Buluta Bağlı (Canlı)" : "Yerel Demo Modu"}
+        </span>
+      </div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:16px;">
+        <div style="border:1px solid var(--border);border-radius:10px;padding:14px;background:var(--bg-subtle);">
+          ${
+            fb.configured
+              ? `<div><strong>Proje ID:</strong> ${escapeHtml(fb.projectId)}</div>
+                 <div class="cell-sub" style="margin-top:4px;">Auth Domain: ${escapeHtml(fb.authDomain)}</div>
+                 <div class="cell-sub" style="margin-top:4px;">Durum: ${escapeHtml(state.syncStatus || "Hazır")}</div>`
+              : `<div>Henüz bir Firebase projesi bağlı değil.</div>`
+          }
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="btn-open-fb-modal-settings">Firebase Config Düzenle</button>
+          ${
+            mode === "cloud"
+              ? `<button type="button" class="btn" id="btn-migrate-local-cloud">Yerel Verileri Buluta Aktar</button>
+                 <button type="button" class="btn" id="btn-seed-cloud">Örnek Demo Verisi Yükle</button>`
+              : `<span class="text-muted" style="font-size:12.5px;align-self:center;">Bulut verisine geçmek için çıkış yapıp Firebase Bulut sekmesinden giriş yapabilirsiniz.</span>`
+          }
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// 11. YEDEKLEME & GÜVENLİK (Sadece JSON Yedek & Şifre)
+export function renderBackupSecurityView(state, mode) {
+  return `
+    <div class="grid-2-equal">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">Veri Yedekleme & Geri Yükleme</h3>
+            <p class="panel-sub">Tüm cari, kasa ve işlem kayıtlarınızı tek JSON dosyasında saklayın</p>
+          </div>
+        </div>
+        <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" id="btn-export-json">JSON Yedek İndir</button>
+            <label class="btn" style="cursor:pointer;">
+              JSON Yedek Yükle
+              <input type="file" id="input-import-json" accept=".json" class="hidden" />
+            </label>
+          </div>
+          ${
+            mode === "local"
+              ? `<div style="padding-top:12px;border-top:1px solid var(--border);">
+                   <button type="button" class="btn btn-ghost text-rose" id="btn-reset-demo-data">Yerel Demo Verilerini Başlangıca Sıfırla</button>
+                 </div>`
+              : ""
+          }
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">Yönetici Erişim Güvenliği</h3>
+            <p class="panel-sub">${mode === "cloud" ? "Firebase Authentication koruması aktif" : "Yerel giriş şifrenizi güncelleyin"}</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          ${
+            mode === "local"
+              ? `<form id="settings-local-pass-form" style="display:flex;flex-direction:column;gap:12px;">
+                   <div class="form-field">
+                     <label>Yeni Yerel Yönetici Şifresi</label>
+                     <input name="newPass" type="password" minlength="4" class="input" placeholder="En az 4 karakter" required />
+                   </div>
+                   <button type="submit" class="btn btn-primary" style="align-self:flex-start;">Şifreyi Güncelle</button>
+                 </form>`
+              : `<p class="text-muted" style="margin:0;font-size:13px;">
+                   Bulut modunda şifreniz Firebase Authentication tarafından korunur.
+                   Şifrenizi değiştirmek için çıkış yapıp giriş ekranındaki <strong>"Şifremi Unuttum"</strong> bağlantısını kullanabilirsiniz.
+                 </p>`
+          }
         </div>
       </div>
     </div>

@@ -34,7 +34,10 @@ import {
   renderDuesView,
   renderVaultsView,
   renderReportsView,
-  renderSettingsView
+  renderCompanyProfileView,
+  renderExchangeRatesView,
+  renderCloudSyncView,
+  renderBackupSecurityView
 } from "./views.js";
 import {
   TR_MONTH_NAMES,
@@ -57,7 +60,10 @@ const VIEW_META = {
   dues: { title: "Vade Takibi", sub: "Gecikmiş alacak/borç uyarıları ve hızlı vade kapama" },
   vaults: { title: "Kasa & Bankalar", sub: "Çoklu para birimli nakit/banka hesapları ve virman" },
   reports: { title: "Raporlar & Ekstre", sub: "Alacak yaşlandırma analizi ve konsolide mizan" },
-  settings: { title: "Ayarlar & Bulut", sub: "Firma bilgileri, döviz kurları, Firebase ve yedekleme" }
+  exchange_rates: { title: "Döviz Kurları", sub: "USD / EUR kurları ve canlı kur güncellemesi" },
+  company_profile: { title: "Firma Bilgileri", sub: "Resmi firma bilgileri, ekstre anteti ve güncelleme geçmişi" },
+  cloud_sync: { title: "Bulut & Firebase", sub: "Firebase canlı senkronizasyon ve bulut veri aktarımı" },
+  backup_security: { title: "Yedekleme & Güvenlik", sub: "JSON yedekleme, geri yükleme ve yönetici şifresi" }
 };
 
 const initialMode = localStorage.getItem("cari_pro_ui_mode") || "basic";
@@ -277,7 +283,15 @@ function applyAppMode(mode, switchView = true) {
 
   if (switchView) {
     if (ui.appMode === "basic") {
-      const allowedBasic = ["basic_overview", "monthly_workspace", "monthly_archive", "account_detail", "settings"];
+      const allowedBasic = [
+        "basic_overview",
+        "monthly_workspace",
+        "monthly_archive",
+        "account_detail",
+        "company_profile",
+        "cloud_sync",
+        "backup_security"
+      ];
       if (!allowedBasic.includes(ui.view)) {
         ui.view = "basic_overview";
       }
@@ -599,6 +613,38 @@ function mountYearlyArchiveChart() {
   );
 }
 
+function getCompanyHistory() {
+  try {
+    const raw = localStorage.getItem("cari_pro_company_history_v1");
+    return raw ? JSON.parse(raw) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function appendCompanyHistory(prev, next) {
+  const fieldLabels = {
+    companyName: "Firma Ünvanı",
+    taxOffice: "Vergi Dairesi",
+    taxNo: "Vergi No",
+    phone: "Telefon",
+    address: "Adres"
+  };
+  const changed = Object.keys(fieldLabels)
+    .filter((k) => String(prev?.[k] || "") !== String(next?.[k] || ""))
+    .map((k) => fieldLabels[k]);
+  const summary = changed.length > 0 ? `Güncellenen: ${changed.join(", ")}` : "Bilgiler doğrulandı / kaydedildi";
+  const list = [
+    {
+      at: new Date().toLocaleString("tr-TR"),
+      companyName: next.companyName || "—",
+      summary
+    },
+    ...getCompanyHistory()
+  ].slice(0, 20);
+  localStorage.setItem("cari_pro_company_history_v1", JSON.stringify(list));
+}
+
 // --- Ana Render Döngüsü ---
 function renderCurrentView(preserveFocusId = null, caretPos = null) {
   if (!store.user) return;
@@ -631,8 +677,14 @@ function renderCurrentView(preserveFocusId = null, caretPos = null) {
   } else if (ui.view === "reports") {
     root.innerHTML = renderReportsView(state);
     mountReportCharts();
-  } else if (ui.view === "settings") {
-    root.innerHTML = renderSettingsView(state, store.mode);
+  } else if (ui.view === "company_profile") {
+    root.innerHTML = renderCompanyProfileView(state, getCompanyHistory());
+  } else if (ui.view === "exchange_rates") {
+    root.innerHTML = renderExchangeRatesView(state);
+  } else if (ui.view === "cloud_sync") {
+    root.innerHTML = renderCloudSyncView(state, store.mode);
+  } else if (ui.view === "backup_security") {
+    root.innerHTML = renderBackupSecurityView(state, store.mode);
   }
 
   bindViewHandlers();
@@ -1008,15 +1060,18 @@ function bindViewHandlers() {
   const btnRepLed = document.getElementById("btn-report-export-ledger");
   if (btnRepLed) btnRepLed.addEventListener("click", exportTransactionsExcel);
 
-  // Ayarlar
+  // Firma Bilgileri
   const companyForm = document.getElementById("settings-company-form");
   if (companyForm) {
     companyForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
+      const prev = { ...store.state.settings };
+      const next = Object.fromEntries(new FormData(e.target).entries());
       try {
-        await store.saveSettings(Object.fromEntries(fd.entries()));
-        showToast("Firma bilgileri güncellendi.");
+        await store.saveSettings(next);
+        appendCompanyHistory(prev, next);
+        renderCurrentView();
+        showToast("Firma bilgileri kaydedildi.");
       } catch (err) {
         showToast(err.message, "error");
       }
