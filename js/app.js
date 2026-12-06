@@ -77,6 +77,7 @@ const ui = {
   selectedAccountId: null,
   dueTab: "overdue_rec",
   registerMode: false,
+  fastState: { type: "satis_faturasi", accountName: "" },
   basicFilters: { search: "", type: "all" },
   workMonth: currentYM,
   workFilter: "all",
@@ -691,9 +692,9 @@ function renderCurrentView(preserveFocusId = null, caretPos = null) {
   const state = store.state;
 
   if (ui.view === "basic_overview") {
-    root.innerHTML = renderBasicOverviewView(state, ui.basicFilters);
+    root.innerHTML = renderBasicOverviewView(state, ui.basicFilters, ui.fastState);
   } else if (ui.view === "monthly_workspace") {
-    root.innerHTML = renderMonthlyWorkspaceView(state, ui.workMonth, ui.workFilter);
+    root.innerHTML = renderMonthlyWorkspaceView(state, ui.workMonth, ui.workFilter, ui.fastState);
   } else if (ui.view === "monthly_archive") {
     root.innerHTML = renderMonthlyArchiveView(state, ui.archiveYear, ui.archiveFocusedMonth);
     mountYearlyArchiveChart();
@@ -750,25 +751,175 @@ function bindViewHandlers() {
     el.addEventListener("click", () => navigateTo("account_detail", el.dataset.openAccount));
   });
 
-  // --- BASIC TEK SAYFA ÖZET HANDLERS ---
-  root.querySelectorAll("[data-quick-tx-type]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      openTransactionModal({ type: btn.dataset.quickTxType }, (msg) => showToast(msg));
+  // --- BASIC SÜPER HIZLI GİRİŞ (ZERO-MODAL, ENTER İLE KAYDET) ---
+  root.querySelectorAll("[data-fast-pills]").forEach((pillGroup) => {
+    const formId = pillGroup.dataset.fastPills;
+    const form = document.getElementById(formId);
+    if (!form) return;
+    pillGroup.querySelectorAll("[data-fast-type]").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        const nextType = pill.dataset.fastType;
+        ui.fastState.type = nextType;
+        pillGroup.querySelectorAll("[data-fast-type]").forEach((p) => {
+          p.classList.toggle("active", p.dataset.fastType === nextType);
+        });
+        form.elements.type.value = nextType;
+        const isCash = nextType === "tahsilat" || nextType === "odeme";
+        const vaultEl = form.querySelector("[data-fast-vault]");
+        const dueEl = form.querySelector("[data-fast-due]");
+        if (vaultEl) vaultEl.classList.toggle("hidden", !isCash);
+        if (dueEl) dueEl.classList.toggle("hidden", isCash);
+        form.elements.accountName?.focus();
+      });
     });
   });
 
-  const btnBasicNewAcc = document.getElementById("btn-basic-new-account");
-  if (btnBasicNewAcc) {
-    btnBasicNewAcc.addEventListener("click", () => openAccountModal(null, (_, msg) => showToast(msg)));
-  }
-  const btnBasicNewVault = document.getElementById("btn-basic-new-vault");
-  if (btnBasicNewVault) {
-    btnBasicNewVault.addEventListener("click", () => openVaultModal(null, (msg) => showToast(msg)));
-  }
-  const btnBasicVirman = document.getElementById("btn-basic-virman");
-  if (btnBasicVirman) {
-    btnBasicVirman.addEventListener("click", () => openVirmanModal((msg) => showToast(msg)));
-  }
+  root.querySelectorAll("[data-fast-entry-form]").forEach((form) => {
+    const accInp = form.elements.accountName;
+    const curSel = form.elements.currency;
+    if (accInp && curSel) {
+      accInp.addEventListener("change", () => {
+        const name = accInp.value.trim().toLocaleLowerCase("tr-TR");
+        const match = store.state.accounts.find(
+          (a) => a.name.trim().toLocaleLowerCase("tr-TR") === name
+        );
+        if (match) {
+          curSel.value = match.currency || "TRY";
+        }
+      });
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const data = Object.fromEntries(fd.entries());
+      const type = data.type || "satis_faturasi";
+      const isCash = type === "tahsilat" || type === "odeme";
+      const accName = String(data.accountName || "").trim();
+      const amount = Number(data.amount);
+      const currency = data.currency || "TRY";
+
+      if (!accName || !amount || amount <= 0) {
+        showToast("Cari adı ve geçerli bir tutar girin.", "error");
+        return;
+      }
+
+      try {
+        // Cari adı mevcut değilse tek hamlede otomatik oluştur!
+        let acc = store.state.accounts.find(
+          (a) => a.name.trim().toLocaleLowerCase("tr-TR") === accName.toLocaleLowerCase("tr-TR")
+        );
+        let autoCreated = false;
+        let accountId = acc?.id;
+        if (!accountId) {
+          accountId = await store.saveAccount({
+            name: accName,
+            type: type === "alis_faturasi" || type === "odeme" ? "tedarikci" : "musteri",
+            currency,
+            openingBalance: 0,
+            riskLimit: 0
+          });
+          autoCreated = true;
+        }
+
+        // Kasa/Banka otomatik seç (tahsilat/ödeme ise)
+        let vaultId = "";
+        if (isCash) {
+          const chosen = data.vaultId;
+          const exactVault = store.state.vaults.find((v) => v.id === chosen);
+          const curVault = store.state.vaults.find((v) => v.currency === currency);
+          vaultId = exactVault?.id || curVault?.id || store.state.vaults[0]?.id || "";
+          if (!vaultId) {
+            vaultId = await store.saveVault({
+              name: `Nakit Kasa (${currency})`,
+              kind: "kasa",
+              currency,
+              openingBalance: 0
+            });
+          }
+        }
+
+        const rates = store.state.settings.rates || { TRY: 1, USD: 36.45, EUR: 39.2 };
+        await store.saveTransaction({
+          type,
+          accountId,
+          vaultId,
+          date: data.date || todayISO(),
+          dueDate: isCash ? "" : data.dueDate || "",
+          docNo: "",
+          description: String(data.description || "").trim(),
+          amount,
+          netAmount: amount,
+          vatRate: 0,
+          currency,
+          exchangeRate: rates[currency] || 1,
+          status: isCash ? "odendi" : "acik"
+        });
+
+        ui.fastState.accountName = "";
+        showToast(
+          autoCreated
+            ? `"${accName}" otomatik eklendi ve işlem kaydedildi!`
+            : `Kaydedildi: ${accName} — ${formatMoney(amount, currency)}`
+        );
+
+        // Ardışık hızlı giriş için imleci tekrar Cari Adı alanına koy
+        setTimeout(() => {
+          const nextForm = document.getElementById(form.id);
+          if (nextForm?.elements?.accountName) {
+            nextForm.elements.accountName.focus();
+          }
+        }, 30);
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
+
+  // Tek tık satırdan hızlı Tahsilat / Ödeme doldurma (Modal açmadan doğrudan tutara odaklanır!)
+  root.querySelectorAll("[data-prefill-fast]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetType = btn.dataset.prefillFast;
+      const accName = btn.dataset.accName || "";
+      const accCur = btn.dataset.accCur || "TRY";
+      const form = document.getElementById("basic-fast-form");
+      if (!form) return;
+
+      ui.fastState.type = targetType;
+      const pill = root.querySelector(`[data-fast-pills="basic-fast-form"] [data-fast-type="${targetType}"]`);
+      if (pill) pill.click();
+
+      form.elements.accountName.value = accName;
+      if (form.elements.currency) form.elements.currency.value = accCur;
+      form.scrollIntoView({ behavior: "smooth", block: "center" });
+      form.elements.amount?.focus();
+    });
+  });
+
+  // Tek tık vade kapama (Basic Mod — modalsız anında kapat!)
+  root.querySelectorAll("[data-instant-settle]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const tx = store.state.transactions.find((t) => t.id === btn.dataset.instantSettle);
+      if (!tx) return;
+      const vault =
+        store.state.vaults.find((v) => v.currency === tx.currency) || store.state.vaults[0];
+      if (!vault) {
+        showToast("Önce bir kasa veya banka hesabı eklemelisiniz.", "error");
+        return;
+      }
+      try {
+        await store.settleDueTransaction(tx, {
+          vaultId: vault.id,
+          date: todayISO(),
+          amount: tx.amount,
+          description: `${tx.docNo || "Fatura"} hızlı kapama`
+        });
+        showToast(`Kapatıldı (${vault.name} hesabına işlendi).`);
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
 
   const basicSearch = document.getElementById("basic-acc-search");
   if (basicSearch) {
@@ -824,73 +975,9 @@ function bindViewHandlers() {
     });
   });
 
-  const btnWsQuickAcc = document.getElementById("btn-ws-quick-add-account");
-  if (btnWsQuickAcc) {
-    btnWsQuickAcc.addEventListener("click", () => openAccountModal(null, (_, msg) => showToast(msg)));
-  }
-
   const btnWsExport = document.getElementById("btn-ws-export-xlsx");
   if (btnWsExport) {
     btnWsExport.addEventListener("click", () => exportMonthWorkspaceExcel(ui.workMonth));
-  }
-
-  const wsForm = document.getElementById("ws-inline-form");
-  if (wsForm) {
-    const wsTypeSel = document.getElementById("ws-type");
-    const wsAccSel = document.getElementById("ws-account");
-    const wsCurSel = document.getElementById("ws-currency");
-    const wsVaultField = document.getElementById("ws-vault-field");
-    const wsDueField = document.getElementById("ws-due-field");
-
-    const syncWsFields = () => {
-      const isCash = wsTypeSel.value === "tahsilat" || wsTypeSel.value === "odeme";
-      wsVaultField.classList.toggle("hidden", !isCash);
-      wsDueField.classList.toggle("hidden", isCash);
-    };
-    wsTypeSel.addEventListener("change", syncWsFields);
-    syncWsFields();
-
-    wsAccSel.addEventListener("change", () => {
-      const c = wsAccSel.selectedOptions[0]?.dataset.currency;
-      if (c && wsCurSel) wsCurSel.value = c;
-    });
-
-    wsForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const data = Object.fromEntries(fd.entries());
-      const isCash = data.type === "tahsilat" || data.type === "odeme";
-      if (!data.accountId) {
-        showToast("Önce bir cari hesap seçin veya yeni cari ekleyin.", "error");
-        return;
-      }
-      if (isCash && !data.vaultId) {
-        showToast("Tahsilat/Ödeme için kasa veya banka hesabı seçmelisiniz.", "error");
-        return;
-      }
-      const rates = store.state.settings.rates || { TRY: 1, USD: 36.45, EUR: 39.2 };
-      const amt = Number(data.amount);
-      try {
-        await store.saveTransaction({
-          type: data.type,
-          accountId: data.accountId,
-          vaultId: isCash ? data.vaultId : "",
-          date: data.date,
-          dueDate: isCash ? "" : data.dueDate || "",
-          docNo: data.docNo || "",
-          description: data.description,
-          amount: amt,
-          netAmount: amt,
-          vatRate: 0,
-          currency: data.currency || "TRY",
-          exchangeRate: rates[data.currency || "TRY"] || 1,
-          status: isCash ? "odendi" : "acik"
-        });
-        showToast(`${formatMonthLabelTR(ui.workMonth)} kaydı eklendi.`);
-      } catch (err) {
-        showToast(err.message, "error");
-      }
-    });
   }
 
   // --- AY AY DETAY HANDLERS ---
