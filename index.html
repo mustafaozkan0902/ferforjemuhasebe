@@ -135,54 +135,103 @@
       </div>
 
       <nav class="sidebar-nav">
-        <div class="nav-section-label">Genel</div>
-        <button class="nav-item active" data-view="dashboard">
-          <span class="nav-item-left">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
-            Genel Bakış
-          </span>
-        </button>
+        <div class="mode-switch-box">
+          <button type="button" class="mode-switch-btn active" data-app-mode="basic">Basic Mod</button>
+          <button type="button" class="mode-switch-btn" data-app-mode="detailed">Detaylı Mod</button>
+        </div>
 
-        <div class="nav-section-label">Cari & İşlemler</div>
-        <button class="nav-item" data-view="accounts">
-          <span class="nav-item-left">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            Cari Hesaplar
-          </span>
-        </button>
-        <button class="nav-item" data-view="transactions">
-          <span class="nav-item-left">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-            Fatura & Hareketler
-          </span>
-        </button>
-        <button class="nav-item" data-view="dues">
-          <span class="nav-item-left">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            Vade Takibi
-          </span>
-          <span id="nav-overdue-badge" class="nav-badge hidden">0</span>
-        </button>
+        <!-- BASIC MOD MENÜSÜ -->
+        <div id="nav-group-basic">
+          <div class="nav-section-label">Sade Görünüm</div>
+          <button class="nav-item active" data-view="basic_overview">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+              Tek Sayfa Özet
+            </span>
+          </button>
+          <button class="nav-item" data-view="monthly_workspace">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg>
+              Bu Ay Çalışma Ekranı
+            </span>
+          </button>
+          <button class="nav-item" data-view="monthly_archive">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              Ay Ay Detay
+            </span>
+          </button>
+          <button class="nav-item" data-view="settings">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              Ayarlar & Bulut
+            </span>
+          </button>
+        </div>
 
-        <div class="nav-section-label">Nakit & Analiz</div>
-        <button class="nav-item" data-view="vaults">
-          <span class="nav-item-left">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-            Kasa & Bankalar
-          </span>
-        </button>
-        <button class="nav-item" data-view="reports">
-          <span class="nav-item-left">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-            Raporlar & Ekstre
-          </span>
-        </button>
-        <button class="nav-item" data-view="settings">
-          <span class="nav-item-left">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            Ayarlar & Bulut
-          </span>
-        </button>
+        <!-- DETAYLI MOD MENÜSÜ -->
+        <div id="nav-group-detailed" class="hidden">
+          <div class="nav-section-label">Genel & Aylık</div>
+          <button class="nav-item" data-view="dashboard">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+              Genel Bakış
+            </span>
+          </button>
+          <button class="nav-item" data-view="monthly_workspace">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              O Ayki Çalışma Ekranı
+            </span>
+          </button>
+          <button class="nav-item" data-view="monthly_archive">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16l4-4 4 4 6-6"/></svg>
+              Ay Ay Detay
+            </span>
+          </button>
+
+          <div class="nav-section-label">Cari & İşlemler</div>
+          <button class="nav-item" data-view="accounts">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              Cari Hesaplar
+            </span>
+          </button>
+          <button class="nav-item" data-view="transactions">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              Fatura & Hareketler
+            </span>
+          </button>
+          <button class="nav-item" data-view="dues">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              Vade Takibi
+            </span>
+            <span id="nav-overdue-badge" class="nav-badge hidden">0</span>
+          </button>
+
+          <div class="nav-section-label">Nakit & Analiz</div>
+          <button class="nav-item" data-view="vaults">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+              Kasa & Bankalar
+            </span>
+          </button>
+          <button class="nav-item" data-view="reports">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              Raporlar & Ekstre
+            </span>
+          </button>
+          <button class="nav-item" data-view="settings">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              Ayarlar & Bulut
+            </span>
+          </button>
+        </div>
       </nav>
 
       <div class="sidebar-footer">
@@ -213,12 +262,17 @@
         </div>
 
         <div class="topbar-right">
-          <div class="rate-ticker" id="rate-ticker" title="Güncel kurları Ayarlar'dan düzenleyebilirsiniz">
+          <div class="topbar-mode-pill" title="Görünüm Modunu Değiştir">
+            <button type="button" class="topbar-mode-btn active" data-app-mode="basic">Basic</button>
+            <button type="button" class="topbar-mode-btn" data-app-mode="detailed">Detaylı</button>
+          </div>
+
+          <div class="rate-ticker detailed-only" id="rate-ticker" title="Güncel kurları Ayarlar'dan düzenleyebilirsiniz">
             <div><span>USD/TRY</span> <strong id="ticker-usd">36,45</strong></div>
             <div><span>EUR/TRY</span> <strong id="ticker-eur">39,20</strong></div>
           </div>
 
-          <select id="base-currency-select" class="base-currency-select" title="Raporlama Para Birimi">
+          <select id="base-currency-select" class="base-currency-select detailed-only" title="Raporlama Para Birimi">
             <option value="TRY">Rapor: ₺ TRY</option>
             <option value="USD">Rapor: $ USD</option>
             <option value="EUR">Rapor: € EUR</option>

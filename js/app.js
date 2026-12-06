@@ -36,8 +36,20 @@ import {
   renderReportsView,
   renderSettingsView
 } from "./views.js";
+import {
+  TR_MONTH_NAMES,
+  formatMonthLabelTR,
+  shiftMonthKey,
+  computeMonthMetrics,
+  renderBasicOverviewView,
+  renderMonthlyWorkspaceView,
+  renderMonthlyArchiveView
+} from "./basic-views.js";
 
 const VIEW_META = {
+  basic_overview: { title: "Tek Sayfa Özet", sub: "Alacak, borç, kasa ve tüm cariler tek ekranda" },
+  monthly_workspace: { title: "O Ayki Çalışma Ekranı", sub: "Seçili ayın hızlı işlem girişi ve hareket defteri" },
+  monthly_archive: { title: "Ay Ay Detay", sub: "Yıl boyunca aylık gelir-gider ve cari özeti" },
   dashboard: { title: "Genel Bakış", sub: "Cari bakiyeler, nakit akışı ve vade durumu" },
   accounts: { title: "Cari Hesaplar", sub: "Müşteri ve tedarikçi kartları, borç-alacak özeti" },
   account_detail: { title: "Cari Detay & Ekstre", sub: "Yürüyen bakiyeli hareket dökümü ve PDF/Excel ekstre" },
@@ -48,11 +60,20 @@ const VIEW_META = {
   settings: { title: "Ayarlar & Bulut", sub: "Firma bilgileri, döviz kurları, Firebase ve yedekleme" }
 };
 
+const initialMode = localStorage.getItem("cari_pro_ui_mode") || "basic";
+const currentYM = todayISO().slice(0, 7);
+
 const ui = {
-  view: "dashboard",
+  appMode: initialMode === "detailed" ? "detailed" : "basic",
+  view: initialMode === "detailed" ? "dashboard" : "basic_overview",
   selectedAccountId: null,
   dueTab: "overdue_rec",
   registerMode: false,
+  basicFilters: { search: "", type: "all" },
+  workMonth: currentYM,
+  workFilter: "all",
+  archiveYear: Number(currentYM.slice(0, 4)),
+  archiveFocusedMonth: currentYM,
   accFilters: { search: "", type: "all", balance: "all", currency: "all" },
   txFilters: { search: "", type: "all", currency: "all", dateFrom: "", dateTo: "" },
   detailFilters: { dateFrom: "", dateTo: "" },
@@ -237,23 +258,68 @@ function showAuthScreen() {
   refreshAuthConfigBadge();
 }
 
+function applyAppMode(mode, switchView = true) {
+  ui.appMode = mode === "detailed" ? "detailed" : "basic";
+  localStorage.setItem("cari_pro_ui_mode", ui.appMode);
+
+  const basicNav = document.getElementById("nav-group-basic");
+  const detailedNav = document.getElementById("nav-group-detailed");
+  if (basicNav) basicNav.classList.toggle("hidden", ui.appMode !== "basic");
+  if (detailedNav) detailedNav.classList.toggle("hidden", ui.appMode !== "detailed");
+
+  document.querySelectorAll("[data-app-mode]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.appMode === ui.appMode);
+  });
+
+  document.querySelectorAll(".detailed-only").forEach((el) => {
+    el.classList.toggle("hidden", ui.appMode === "basic");
+  });
+
+  if (switchView) {
+    if (ui.appMode === "basic") {
+      const allowedBasic = ["basic_overview", "monthly_workspace", "monthly_archive", "account_detail", "settings"];
+      if (!allowedBasic.includes(ui.view)) {
+        ui.view = "basic_overview";
+      }
+    } else if (ui.view === "basic_overview") {
+      ui.view = "dashboard";
+    }
+    syncNavActiveState();
+    renderCurrentView();
+  }
+}
+
+function syncNavActiveState() {
+  const activeTarget =
+    ui.view === "account_detail"
+      ? ui.appMode === "basic"
+        ? "basic_overview"
+        : "accounts"
+      : ui.view;
+  document.querySelectorAll(".nav-item").forEach((el) => {
+    el.classList.toggle("active", el.dataset.view === activeTarget);
+  });
+}
+
 function showAppShell() {
   document.getElementById("auth-screen").classList.add("hidden");
   document.getElementById("app-shell").classList.remove("hidden");
+  applyAppMode(ui.appMode, false);
+  syncNavActiveState();
   updateChrome();
   renderCurrentView();
 }
 
 function navigateTo(view, accountId = null) {
+  if (view === "accounts" && ui.appMode === "basic") {
+    view = "basic_overview";
+  }
   ui.view = view;
   if (view === "account_detail" && accountId) {
     ui.selectedAccountId = accountId;
     ui.detailFilters = { dateFrom: "", dateTo: "" };
   }
-  document.querySelectorAll(".nav-item").forEach((el) => {
-    const activeTarget = view === "account_detail" ? "accounts" : view;
-    el.classList.toggle("active", el.dataset.view === activeTarget);
-  });
+  syncNavActiveState();
   closeMobileSidebar();
   renderCurrentView();
 }
@@ -477,6 +543,62 @@ function mountReportCharts() {
   );
 }
 
+function mountYearlyArchiveChart() {
+  if (!window.Chart) return;
+  const canvas = document.getElementById("chart-yearly-months");
+  if (!canvas) return;
+  const state = store.state;
+  const colors = getChartColors();
+
+  const stats = [];
+  for (let i = 0; i < 12; i++) {
+    const ym = `${ui.archiveYear}-${String(i + 1).padStart(2, "0")}`;
+    stats.push(computeMonthMetrics(state, ym));
+  }
+
+  ui.charts.push(
+    new window.Chart(canvas, {
+      type: "bar",
+      data: {
+        labels: TR_MONTH_NAMES.map((n) => n.slice(0, 3)),
+        datasets: [
+          {
+            label: "Tahsilat (Giriş)",
+            data: stats.map((s) => Number(s.collections.toFixed(2))),
+            backgroundColor: "rgba(16, 185, 129, 0.85)",
+            borderRadius: 5
+          },
+          {
+            label: "Ödeme (Çıkış)",
+            data: stats.map((s) => Number(s.payments.toFixed(2))),
+            backgroundColor: "rgba(244, 63, 94, 0.82)",
+            borderRadius: 5
+          },
+          {
+            label: "Satış / İş",
+            data: stats.map((s) => Number(s.sales.toFixed(2))),
+            type: "line",
+            borderColor: "#6366f1",
+            tension: 0.3,
+            pointRadius: 3
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { color: colors.text, usePointStyle: true } }
+        },
+        scales: {
+          x: { ticks: { color: colors.text }, grid: { display: false } },
+          y: { ticks: { color: colors.text }, grid: { color: colors.grid } }
+        }
+      }
+    })
+  );
+}
+
 // --- Ana Render Döngüsü ---
 function renderCurrentView(preserveFocusId = null, caretPos = null) {
   if (!store.user) return;
@@ -486,7 +608,14 @@ function renderCurrentView(preserveFocusId = null, caretPos = null) {
   const root = document.getElementById("view-root");
   const state = store.state;
 
-  if (ui.view === "dashboard") {
+  if (ui.view === "basic_overview") {
+    root.innerHTML = renderBasicOverviewView(state, ui.basicFilters);
+  } else if (ui.view === "monthly_workspace") {
+    root.innerHTML = renderMonthlyWorkspaceView(state, ui.workMonth, ui.workFilter);
+  } else if (ui.view === "monthly_archive") {
+    root.innerHTML = renderMonthlyArchiveView(state, ui.archiveYear, ui.archiveFocusedMonth);
+    mountYearlyArchiveChart();
+  } else if (ui.view === "dashboard") {
     root.innerHTML = renderDashboardView(state);
     mountDashboardCharts();
   } else if (ui.view === "accounts") {
@@ -532,6 +661,184 @@ function bindViewHandlers() {
   root.querySelectorAll("[data-open-account]").forEach((el) => {
     el.addEventListener("click", () => navigateTo("account_detail", el.dataset.openAccount));
   });
+
+  // --- BASIC TEK SAYFA ÖZET HANDLERS ---
+  root.querySelectorAll("[data-quick-tx-type]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openTransactionModal({ type: btn.dataset.quickTxType }, (msg) => showToast(msg));
+    });
+  });
+
+  const btnBasicNewAcc = document.getElementById("btn-basic-new-account");
+  if (btnBasicNewAcc) {
+    btnBasicNewAcc.addEventListener("click", () => openAccountModal(null, (_, msg) => showToast(msg)));
+  }
+  const btnBasicNewVault = document.getElementById("btn-basic-new-vault");
+  if (btnBasicNewVault) {
+    btnBasicNewVault.addEventListener("click", () => openVaultModal(null, (msg) => showToast(msg)));
+  }
+  const btnBasicVirman = document.getElementById("btn-basic-virman");
+  if (btnBasicVirman) {
+    btnBasicVirman.addEventListener("click", () => openVirmanModal((msg) => showToast(msg)));
+  }
+
+  const basicSearch = document.getElementById("basic-acc-search");
+  if (basicSearch) {
+    basicSearch.addEventListener("input", (e) => {
+      ui.basicFilters.search = e.target.value;
+      renderCurrentView("basic-acc-search", e.target.selectionStart);
+    });
+  }
+  const basicType = document.getElementById("basic-acc-type");
+  if (basicType) {
+    basicType.addEventListener("change", (e) => {
+      ui.basicFilters.type = e.target.value;
+      renderCurrentView();
+    });
+  }
+
+  // --- O AYKİ ÇALIŞMA EKRANI HANDLERS ---
+  const btnWsPrev = document.getElementById("btn-ws-prev-month");
+  if (btnWsPrev) {
+    btnWsPrev.addEventListener("click", () => {
+      ui.workMonth = shiftMonthKey(ui.workMonth, -1);
+      renderCurrentView();
+    });
+  }
+  const btnWsNext = document.getElementById("btn-ws-next-month");
+  if (btnWsNext) {
+    btnWsNext.addEventListener("click", () => {
+      ui.workMonth = shiftMonthKey(ui.workMonth, 1);
+      renderCurrentView();
+    });
+  }
+  const btnWsToday = document.getElementById("btn-ws-today-month");
+  if (btnWsToday) {
+    btnWsToday.addEventListener("click", () => {
+      ui.workMonth = todayISO().slice(0, 7);
+      renderCurrentView();
+    });
+  }
+  const inpWsMonth = document.getElementById("input-ws-month");
+  if (inpWsMonth) {
+    inpWsMonth.addEventListener("change", (e) => {
+      if (e.target.value) {
+        ui.workMonth = e.target.value;
+        renderCurrentView();
+      }
+    });
+  }
+
+  root.querySelectorAll("[data-ws-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ui.workFilter = btn.dataset.wsFilter;
+      renderCurrentView();
+    });
+  });
+
+  const btnWsQuickAcc = document.getElementById("btn-ws-quick-add-account");
+  if (btnWsQuickAcc) {
+    btnWsQuickAcc.addEventListener("click", () => openAccountModal(null, (_, msg) => showToast(msg)));
+  }
+
+  const btnWsExport = document.getElementById("btn-ws-export-xlsx");
+  if (btnWsExport) {
+    btnWsExport.addEventListener("click", () => exportMonthWorkspaceExcel(ui.workMonth));
+  }
+
+  const wsForm = document.getElementById("ws-inline-form");
+  if (wsForm) {
+    const wsTypeSel = document.getElementById("ws-type");
+    const wsAccSel = document.getElementById("ws-account");
+    const wsCurSel = document.getElementById("ws-currency");
+    const wsVaultField = document.getElementById("ws-vault-field");
+    const wsDueField = document.getElementById("ws-due-field");
+
+    const syncWsFields = () => {
+      const isCash = wsTypeSel.value === "tahsilat" || wsTypeSel.value === "odeme";
+      wsVaultField.classList.toggle("hidden", !isCash);
+      wsDueField.classList.toggle("hidden", isCash);
+    };
+    wsTypeSel.addEventListener("change", syncWsFields);
+    syncWsFields();
+
+    wsAccSel.addEventListener("change", () => {
+      const c = wsAccSel.selectedOptions[0]?.dataset.currency;
+      if (c && wsCurSel) wsCurSel.value = c;
+    });
+
+    wsForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const data = Object.fromEntries(fd.entries());
+      const isCash = data.type === "tahsilat" || data.type === "odeme";
+      if (!data.accountId) {
+        showToast("Önce bir cari hesap seçin veya yeni cari ekleyin.", "error");
+        return;
+      }
+      if (isCash && !data.vaultId) {
+        showToast("Tahsilat/Ödeme için kasa veya banka hesabı seçmelisiniz.", "error");
+        return;
+      }
+      const rates = store.state.settings.rates || { TRY: 1, USD: 36.45, EUR: 39.2 };
+      const amt = Number(data.amount);
+      try {
+        await store.saveTransaction({
+          type: data.type,
+          accountId: data.accountId,
+          vaultId: isCash ? data.vaultId : "",
+          date: data.date,
+          dueDate: isCash ? "" : data.dueDate || "",
+          docNo: data.docNo || "",
+          description: data.description,
+          amount: amt,
+          netAmount: amt,
+          vatRate: 0,
+          currency: data.currency || "TRY",
+          exchangeRate: rates[data.currency || "TRY"] || 1,
+          status: isCash ? "odendi" : "acik"
+        });
+        showToast(`${formatMonthLabelTR(ui.workMonth)} kaydı eklendi.`);
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  }
+
+  // --- AY AY DETAY HANDLERS ---
+  const btnArchPrev = document.getElementById("btn-arch-prev-year");
+  if (btnArchPrev) {
+    btnArchPrev.addEventListener("click", () => {
+      ui.archiveYear -= 1;
+      ui.archiveFocusedMonth = `${ui.archiveYear}-${ui.archiveFocusedMonth.slice(5, 7)}`;
+      renderCurrentView();
+    });
+  }
+  const btnArchNext = document.getElementById("btn-arch-next-year");
+  if (btnArchNext) {
+    btnArchNext.addEventListener("click", () => {
+      ui.archiveYear += 1;
+      ui.archiveFocusedMonth = `${ui.archiveYear}-${ui.archiveFocusedMonth.slice(5, 7)}`;
+      renderCurrentView();
+    });
+  }
+  root.querySelectorAll("[data-select-archive-month]").forEach((card) => {
+    card.addEventListener("click", () => {
+      ui.archiveFocusedMonth = card.dataset.selectArchiveMonth;
+      renderCurrentView();
+    });
+  });
+  root.querySelectorAll("[data-open-month-workspace]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ui.workMonth = btn.dataset.openMonthWorkspace;
+      ui.workFilter = "all";
+      navigateTo("monthly_workspace");
+    });
+  });
+  const btnArchExport = document.getElementById("btn-arch-export-xlsx");
+  if (btnArchExport) {
+    btnArchExport.addEventListener("click", () => exportYearlyArchiveExcel(ui.archiveYear));
+  }
 
   // Cari düzenle / sil
   root.querySelectorAll("[data-edit-account]").forEach((btn) => {
@@ -984,6 +1291,47 @@ function handleAccountStatementExport(format) {
   }
 }
 
+function exportMonthWorkspaceExcel(ym) {
+  const accMap = new Map(store.state.accounts.map((a) => [a.id, a.name]));
+  const vMap = new Map(store.state.vaults.map((v) => [v.id, v.name]));
+  const m = computeMonthMetrics(store.state, ym);
+  const rows = m.txs.map((tx) => ({
+    "Tarih": formatDateTR(tx.date),
+    "İşlem Türü": (TX_TYPES[tx.type] || {}).label || tx.type,
+    "Cari Hesap": accMap.get(tx.accountId) || (tx.type === "virman" ? "Virman" : ""),
+    "Kasa / Banka": vMap.get(tx.vaultId) || "",
+    "Belge No": tx.docNo || "",
+    "Açıklama": tx.description || "",
+    "Tutar": Number(tx.amount || 0),
+    "Para Birimi": tx.currency
+  }));
+  if (exportToExcel(rows, `aylik-calisma-${ym}`, formatMonthLabelTR(ym))) {
+    showToast(`${formatMonthLabelTR(ym)} hareketleri Excel olarak indirildi.`);
+  } else {
+    showToast("Bu ayda dışa aktarılacak kayıt bulunamadı.", "info");
+  }
+}
+
+function exportYearlyArchiveExcel(year) {
+  const base = store.state.settings.baseCurrency || "TRY";
+  const rows = [];
+  for (let i = 0; i < 12; i++) {
+    const ym = `${year}-${String(i + 1).padStart(2, "0")}`;
+    const m = computeMonthMetrics(store.state, ym);
+    rows.push({
+      "Ay": `${TR_MONTH_NAMES[i]} ${year}`,
+      "İşlem Sayısı": m.txs.length,
+      [`Satış / İş (${base})`]: Number(m.sales.toFixed(2)),
+      [`Tahsilat (${base})`]: Number(m.collections.toFixed(2)),
+      [`Alış / Malzeme (${base})`]: Number(m.purchases.toFixed(2)),
+      [`Ödeme (${base})`]: Number(m.payments.toFixed(2)),
+      [`Net Nakit (${base})`]: Number(m.netCash.toFixed(2))
+    });
+  }
+  exportToExcel(rows, `ay-ay-ozet-${year}`, `${year} Özet`);
+  showToast(`${year} yılı ay ay özeti Excel olarak indirildi.`);
+}
+
 // --- Mobil Sidebar ---
 function openMobileSidebar() {
   document.getElementById("sidebar").classList.add("open");
@@ -997,6 +1345,18 @@ function closeMobileSidebar() {
 
 // --- Global App Shell Bağlantıları ---
 function setupShellListeners() {
+  document.querySelectorAll("[data-app-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyAppMode(btn.dataset.appMode, true);
+      showToast(
+        btn.dataset.appMode === "basic"
+          ? "Basic (Sade) moda geçildi."
+          : "Detaylı moda geçildi.",
+        "info"
+      );
+    });
+  });
+
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => navigateTo(btn.dataset.view));
   });
