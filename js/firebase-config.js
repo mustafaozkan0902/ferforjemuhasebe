@@ -3,12 +3,13 @@
 // uygulamanın giriş ekranındaki / Ayarlar menüsündeki "Firebase Bağlantısı" bölümünden kaydedebilirsiniz.
 
 export const DEFAULT_FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyDj_xCrmWSY7Mbvz26LsoU3QIzwaxeC5qs",
+  authDomain: "ferforje-muhasebe.firebaseapp.com",
+  projectId: "ferforje-muhasebe",
+  storageBucket: "ferforje-muhasebe.firebasestorage.app",
+  messagingSenderId: "448022953374",
+  appId: "1:448022953374:web:038fdc92cdda6e49d66a8f",
+  measurementId: "G-KVSDD8F74D"
 };
 
 const STORAGE_KEY = "cari_pro_firebase_config_v1";
